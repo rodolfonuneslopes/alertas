@@ -1,78 +1,32 @@
 package ipma
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
-// Concelho is a Portuguese municipality. IPMA issues warnings per district
-// or island group, not per concelho, so each concelho maps to the warning
-// area(s) that cover it.
+// Concelho is a mainland Portuguese municipality. IPMA issues warnings per
+// district, not per concelho, so each concelho maps to the warning area that
+// covers it (Areas is a list so the rest of the code doesn't assume one).
 type Concelho struct {
 	ID       string   `json:"id"`       // stable slug, used in subscriptions and Telegram deep links
 	INE      string   `json:"ine"`      // INE code (DTMM)
 	Name     string   `json:"name"`     // official name, e.g. "Lagoa"
-	Label    string   `json:"label"`    // unique display name, e.g. "Lagoa (São Miguel)"
-	District string   `json:"district"` // district (mainland) or island
-	Region   Region   `json:"region"`
-	Areas    []string `json:"areas"` // IPMA warning areas covering it
+	Label    string   `json:"label"`    // display name; unique, as names are
+	District string   `json:"district"` // e.g. "Faro"
+	Areas    []string `json:"areas"`    // IPMA warning areas covering it
 }
 
 // districtAreas maps the INE district prefix (first two digits) to the
-// warning area, for the mainland and the island prefixes that map to one
-// area. Madeira island (31) is handled separately because its concelhos
-// span several zones.
+// warning area.
 var districtAreas = map[string]string{
 	"01": "AVR", "02": "BJA", "03": "BRG", "04": "BGC", "05": "CBO", "06": "CBR",
 	"07": "EVR", "08": "FAR", "09": "GDA", "10": "LRA", "11": "LSB", "12": "PTG",
 	"13": "PTO", "14": "STM", "15": "STB", "16": "VCT", "17": "VRL", "18": "VIS",
-	"32": "MPS", // Porto Santo
-	"41": "AOR", // Santa Maria
-	"42": "AOR", // São Miguel
-	"43": "ACE", // Terceira
-	"44": "ACE", // Graciosa
-	"45": "ACE", // São Jorge
-	"46": "ACE", // Pico
-	"47": "ACE", // Faial
-	"48": "AOC", // Flores
-	"49": "AOC", // Corvo
-}
-
-// Madeira island's warning zones (north coast, south coast, mountains) have
-// no published boundaries. The mountains (MRM) reach into almost every
-// concelho, so all of them get MRM plus the coast(s) they face. Machico
-// faces both: its Porto da Cruz parish is on the north coast.
-var madeiraCoasts = map[string][]string{
-	"3106": {"MCN"},        // Porto Moniz
-	"3109": {"MCN"},        // Santana
-	"3110": {"MCN"},        // São Vicente
-	"3104": {"MCN", "MCS"}, // Machico
-	// Every other Madeira concelho faces south.
 }
 
 func areasFor(ine string) []string {
-	prefix := ine[:2]
-	if prefix == "31" {
-		coasts, ok := madeiraCoasts[ine]
-		if !ok {
-			coasts = []string{"MCS"}
-		}
-		return append(slices.Clone(coasts), "MRM")
-	}
-	if a, ok := districtAreas[prefix]; ok {
+	if a, ok := districtAreas[ine[:2]]; ok {
 		return []string{a}
 	}
 	return nil // caught by the tests: every concelho must map somewhere
-}
-
-func regionFor(ine string) Region {
-	switch ine[0] {
-	case '3':
-		return Madeira
-	case '4':
-		return Acores
-	}
-	return Continente
 }
 
 // Concelhos is the full list, in the source's order (by INE code).
@@ -86,22 +40,13 @@ var concelhoByID = func() map[string]Concelho {
 	return m
 }()
 
+// Mainland concelho names are unique, so the name is both the label and,
+// slugged, the id (the tests check there are no duplicates).
 func buildConcelhos() []Concelho {
-	// Names shared by two concelhos (Calheta, Lagoa) get the district or
-	// island in their label and id, so both stay unique.
-	count := map[string]int{}
-	for _, r := range concelhoRows {
-		count[r[1]]++
-	}
 	out := make([]Concelho, 0, len(concelhoRows))
 	for _, r := range concelhoRows {
 		ine, name, district := r[0], r[1], r[2]
-		c := Concelho{ID: Slug(name), INE: ine, Name: name, Label: name, District: district, Region: regionFor(ine), Areas: areasFor(ine)}
-		if count[name] > 1 {
-			c.ID = Slug(name + " " + district)
-			c.Label = name + " (" + district + ")"
-		}
-		out = append(out, c)
+		out = append(out, Concelho{ID: Slug(name), INE: ine, Name: name, Label: name, District: district, Areas: areasFor(ine)})
 	}
 	return out
 }
@@ -133,7 +78,7 @@ func FindConcelhos(query string) []Concelho {
 		}
 	}
 	if len(exact) > 0 {
-		return exact // both Lagoas for "lagoa", so the user can pick
+		return exact
 	}
 	return append(prefix, contains...)
 }

@@ -165,16 +165,14 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestEvaluate_DaysAreLocal(t *testing.T) {
-	// 23:00–01:00 UTC is 22:00–00:00 in the Azores (winter, UTC-1): one
-	// local day. In Lisbon (UTC in winter) it spans two.
-	start := time.Date(2026, 1, 10, 23, 0, 0, 0, time.UTC)
+	// 22:00–00:00 UTC in summer is 23:00–01:00 in Lisbon (UTC+1): the
+	// second hour belongs to the next local day, so there are two alerts.
+	start := time.Date(2026, 7, 10, 22, 0, 0, 0, time.UTC)
 	pts := hours(start, 4, 4)
 	now := start.Add(-time.Hour)
-	if got := Evaluate(concelho(t, "horta"), pts, DefaultRules, now); len(got) != 1 || got[0].Day != "2026-01-10" {
-		t.Errorf("Azores: %+v", got)
-	}
-	if got := Evaluate(concelho(t, "lisboa"), pts, DefaultRules, now); len(got) != 2 {
-		t.Errorf("Lisbon: want two days, got %+v", got)
+	got := Evaluate(concelho(t, "lisboa"), pts, DefaultRules, now)
+	if len(got) != 2 || got[0].Day != "2026-07-10" || got[1].Day != "2026-07-11" {
+		t.Errorf("Lisbon summer: want 10 and 11 July, got %+v", got)
 	}
 }
 
@@ -298,7 +296,7 @@ func TestSweep(t *testing.T) {
 	if err := p.Sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if fc.calls != len(locationIDs) || len(locationIDs) < 290 {
+	if fc.calls != len(locationIDs) || len(locationIDs) != 278 { // one per mainland concelho
 		t.Errorf("%d calls for %d locations", fc.calls, len(locationIDs))
 	}
 	snap, _ := p.Snapshot()

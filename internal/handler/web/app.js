@@ -5,12 +5,12 @@
 // index.html whenever this file changes.
 import {
   filterByWindow, filterByArea, parseAreaIds, groupByLevel, maxLevelByArea,
-  levelForAreas, typeIcon, formatWindow, timeZoneFor, LEVELS, esc,
+  levelForAreas, typeIcon, formatWindow, TIME_ZONE, LEVELS, esc,
   MEASURES, thresholdsText, filterAlertsByConcelho, concelhoKey, groupAlerts, formatDay,
   formatHours, formatNumber,
-} from './logic.js?v=4';
+} from './logic.js?v=5';
 
-const MAP_URL = 'map.svg?v=2';
+const MAP_URL = 'map.svg?v=3';
 
 const areaEl = document.getElementById('area');
 const windowEl = document.getElementById('window');
@@ -29,11 +29,6 @@ const extraListEl = document.getElementById('extra-list');
 const extraConcelhoEl = document.getElementById('extra-concelho');
 
 const REFRESH_INTERVAL = 60_000;
-const REGION_LABELS = { continente: 'Continente', madeira: 'Madeira', acores: 'Açores' };
-
-// Madeira island is one shape on the map but three IPMA areas; this extra
-// filter option is what clicking it selects.
-const MADEIRA_ISLAND = { value: 'MCN MCS MRM', label: 'Ilha da Madeira (todas as zonas)' };
 
 let snapshot = { fetchedAt: null, warnings: [] };
 // Extra alerts: null until loaded; 'off' when the server has them disabled;
@@ -46,14 +41,6 @@ let extraConcelhoId = loadPref('extraConcelho', '');
 let selectedWindow = loadPref('window', 'now');
 let refreshTimer = null;
 let mapShapes = [];
-// The SVG has three frames (<g>): the mainland and the Açores and Madeira
-// insets. Only one is shown at a time, so the mainland isn't shrunk to a
-// third of the map on phones.
-let mapSvg = null;
-let mapFrames = [];
-let mainlandFrame = null;
-let fullMapView = '';
-const MAP_VIEW_PAD = 3; // room for the selected shape's thicker outline
 
 // Groups are open by default; this remembers the ones the user toggled, so
 // the 60s re-render doesn't undo their choice.
@@ -97,15 +84,10 @@ function addOption(parent, value, label) {
 
 async function loadAreas() {
   const areas = await fetchJSON('/api/areas');
-  for (const [region, list] of Map.groupBy(areas, a => a.region)) {
-    const group = document.createElement('optgroup');
-    group.label = REGION_LABELS[region] ?? region;
-    if (region === 'madeira') addOption(group, MADEIRA_ISLAND.value, MADEIRA_ISLAND.label);
-    for (const a of list) addOption(group, a.id, a.name);
-    areaEl.appendChild(group);
-  }
+  for (const a of areas) addOption(areaEl, a.id, a.name);
   // A link like /?area=LSB (sent in Telegram notifications) wins over the
-  // remembered filter.
+  // remembered filter. Codes no longer listed (old Madeira/Azores links or
+  // saved choices) fall back to the whole mainland in setArea.
   const fromURL = new URLSearchParams(location.search).get('area');
   setArea(fromURL ?? loadPref('area', ''));
 }
@@ -115,9 +97,9 @@ async function loadSubscribe() {
   const { telegramBot } = await fetchJSON('/api/config');
   if (!telegramBot) return;
   await loadConcelhos();
-  // Same wording as the bot: "distrito de Lisboa" on the mainland.
-  const areaNames = Object.fromEntries([...areaEl.querySelectorAll('optgroup option')].map(o => [
-    o.value, o.parentElement.label === REGION_LABELS.continente ? `distrito de ${o.textContent}` : o.textContent,
+  // Same wording as the bot: "distrito de Lisboa".
+  const areaNames = Object.fromEntries([...areaEl.options].filter(o => o.value).map(o => [
+    o.value, `distrito de ${o.textContent}`,
   ]));
   const base = `https://t.me/${encodeURIComponent(telegramBot)}`;
   const defaultHint = subscribeHintEl.textContent;
@@ -157,36 +139,6 @@ async function loadMap() {
       }
     });
   }
-  mapSvg = mapEl.querySelector('svg');
-  fullMapView = mapSvg.getAttribute('viewBox');
-  mapFrames = [...mapSvg.querySelectorAll(':scope > g')];
-  mainlandFrame = mapFrames.find(g => !g.querySelector('.inset-frame'));
-  // Measure each frame now, while all of them are laid out (getBBox returns
-  // zeros for hidden ones). A frame that can't be measured falls back to the
-  // full map's viewBox.
-  for (const frame of mapFrames) {
-    const b = frame.getBBox();
-    if (b.width > 0 && b.height > 0) {
-      frame.dataset.view = [
-        b.x - MAP_VIEW_PAD, b.y - MAP_VIEW_PAD, b.width + 2 * MAP_VIEW_PAD, b.height + 2 * MAP_VIEW_PAD,
-      ].map(n => Math.round(n * 10) / 10).join(' ');
-    }
-  }
-}
-
-// The frame holding the filtered area: the Açores or Madeira inset only when
-// the filter is one of their areas, otherwise the mainland.
-function frameForArea(areaValue) {
-  const id = parseAreaIds(areaValue)[0];
-  const shape = id && mapShapes.find(s => parseAreaIds(s.dataset.areas).includes(id));
-  return shape?.closest('g') ?? mainlandFrame;
-}
-
-function renderMapView() {
-  if (!mapSvg) return;
-  const shown = frameForArea(areaEl.value);
-  for (const frame of mapFrames) frame.classList.toggle('off', frame !== shown);
-  mapSvg.setAttribute('viewBox', shown?.dataset.view ?? fullMapView);
 }
 
 // Clicking a shape filters the list to it; clicking it again clears the filter.
@@ -196,7 +148,6 @@ function selectShape(shape) {
 }
 
 function renderMap(windowed) {
-  renderMapView();
   const levels = maxLevelByArea(windowed);
   for (const shape of mapShapes) {
     const level = levelForAreas(levels, shape.dataset.areas);
@@ -221,7 +172,7 @@ function renderWindowButtons() {
 function renderUpdated() {
   if (!snapshot.fetchedAt) { updatedEl.textContent = ''; return; }
   const t = new Intl.DateTimeFormat('pt-PT', {
-    hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon',
+    hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE,
   }).format(new Date(snapshot.fetchedAt));
   updatedEl.textContent = `Atualizado às ${t}`;
 }
@@ -240,8 +191,8 @@ function render() {
   renderWindowButtons();
   renderUpdated();
 
-  // The map shows the mainland (or the selected area's archipelago) for the
-  // selected period; the area filter narrows the list and highlights the shape.
+  // The map always shows every district for the selected period; the area
+  // filter only narrows the list (and highlights the shape).
   const windowed = filterByWindow(snapshot.warnings, selectedWindow, now);
   renderMap(windowed);
 
@@ -277,7 +228,6 @@ function render() {
 
     const list = details.querySelector('.level-warnings');
     for (const w of group.warnings) {
-      const tz = timeZoneFor(w.region);
       const card = document.createElement('article');
       card.className = `level-${w.level}`;
       const title = singleArea ? esc(w.type) : `${esc(w.type)} — ${esc(w.areaName)}`;
@@ -285,7 +235,7 @@ function render() {
         <header>
           <h3><span aria-hidden="true">${typeIcon(w.type)}</span> ${title}</h3>
         </header>
-        <p class="meta">${esc(formatWindow(w.start, w.end, tz))}${w.region === 'acores' ? ' (hora dos Açores)' : ''}</p>
+        <p class="meta">${esc(formatWindow(w.start, w.end))}</p>
         ${w.text ? `<p class="text">${esc(w.text)}</p>` : ''}
       `;
       list.appendChild(card);
@@ -346,9 +296,8 @@ function renderExtra(now) {
       const rule = ruleFor[card.measure] ?? { name: card.measure, unit: '' };
       const places = card.alerts.map(a => {
         const c = concelhoById.get(a.concelho);
-        const tz = timeZoneFor(c?.region);
         return `<li><strong>${esc(c?.label ?? a.concelho)}</strong> ${esc(formatNumber(a.value))} ${esc(rule.unit)}` +
-          ` <span class="hours">${esc(formatHours(a.start, a.end, tz))}</span></li>`;
+          ` <span class="hours">${esc(formatHours(a.start, a.end))}</span></li>`;
       }).join('');
       const article = document.createElement('article');
       article.className = `level-${group.level}`;

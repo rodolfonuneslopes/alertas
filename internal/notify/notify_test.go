@@ -23,7 +23,7 @@ var (
 func warning(area string, level ipma.Level, typ string, startH, endH int) ipma.Warning {
 	a, _ := ipma.AreaByID(area)
 	return ipma.Warning{
-		AreaID: area, AreaName: a.Name, Region: a.Region, Type: typ, Level: level,
+		AreaID: area, AreaName: a.Name, Type: typ, Level: level,
 		Start: t0.Add(time.Duration(startH) * time.Hour), End: t0.Add(time.Duration(endH) * time.Hour),
 		Text: "Rajadas até 90 km/h.",
 	}
@@ -34,15 +34,16 @@ func newEvent(w ipma.Warning) warnings.Event { return warnings.Event{Kind: warni
 func TestMatch(t *testing.T) {
 	lsb := newEvent(warning("LSB", ipma.Yellow, "Vento", 0, 3))
 	pto := newEvent(warning("PTO", ipma.Orange, "Vento", 0, 3))
-	mrm := newEvent(warning("MRM", ipma.Red, "Vento", 0, 3))
+	far := newEvent(warning("FAR", ipma.Red, "Vento", 0, 3))
 	subs := []store.Subscription{
 		{ChatID: 1, Concelho: "sintra", MinLevel: ipma.Yellow},
 		{ChatID: 1, Concelho: "cascais", MinLevel: ipma.Yellow}, // same area as Sintra
 		{ChatID: 2, Concelho: "sintra", MinLevel: ipma.Orange},  // yellow is below their minimum
-		{ChatID: 3, Concelho: "funchal", MinLevel: ipma.Yellow}, // MCS + MRM
+		{ChatID: 3, Concelho: "lagoa", MinLevel: ipma.Yellow},
 		{ChatID: 4, Concelho: "nao-existe", MinLevel: ipma.Yellow},
+		{ChatID: 5, Concelho: "funchal", MinLevel: ipma.Yellow}, // islands are gone: stale row, ignored
 	}
-	got := Match([]warnings.Event{lsb, pto, mrm}, subs)
+	got := Match([]warnings.Event{lsb, pto, far}, subs)
 
 	if len(got) != 2 {
 		t.Fatalf("want chats 1 and 3, got %v", got)
@@ -50,7 +51,7 @@ func TestMatch(t *testing.T) {
 	if c1 := got[1]; len(c1) != 1 || strings.Join(c1[0].Concelhos, ",") != "Sintra,Cascais" {
 		t.Errorf("chat 1: %+v", c1)
 	}
-	if c3 := got[3]; len(c3) != 1 || c3[0].Warning.AreaID != "MRM" {
+	if c3 := got[3]; len(c3) != 1 || c3[0].Warning.AreaID != "FAR" {
 		t.Errorf("chat 3: %+v", c3)
 	}
 }
@@ -75,10 +76,10 @@ func TestFormatWarning(t *testing.T) {
 	}
 
 	esc := Matched{
-		Event:     warnings.Event{Kind: warnings.Escalated, Warning: warning("ACE", ipma.Red, "Vento", 0, 2), PrevLevel: ipma.Orange},
-		Concelhos: []string{"Horta"},
+		Event:     warnings.Event{Kind: warnings.Escalated, Warning: warning("FAR", ipma.Red, "Vento", 0, 2), PrevLevel: ipma.Orange},
+		Concelhos: []string{"Lagoa"},
 	}
-	want = "🔴 <b>Agravado para vermelho · Vento</b> (era laranja)\nAçores – Grupo Central (Horta)\nsex 06, 14:00–16:00 (hora dos Açores)\nRajadas até 90 km/h."
+	want = "🔴 <b>Agravado para vermelho · Vento</b> (era laranja)\nDistrito de Faro (Lagoa)\nsex 06, 15:00–17:00\nRajadas até 90 km/h."
 	if got := FormatWarning(esc); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}

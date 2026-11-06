@@ -4,7 +4,8 @@
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
 
 A lightweight single-page app that shows the **IPMA weather warnings currently
-issued for Portugal** (mainland, Madeira and the Azores), backed by the public
+issued for mainland Portugal** (Madeira and the Azores are not covered),
+backed by the public
 [IPMA open-data API](https://api.ipma.pt).
 
 Sibling of [fogos](https://github.com/rodolfonuneslopes/fogos), built the same
@@ -18,8 +19,8 @@ upstream API on the browser's behalf.
 
 - **Grouped by level**: Vermelho → Laranja → Amarelo, in collapsible groups that keep their open/closed state across refreshes.
 - **Period selector**: warnings in force now, starting in the next 24h, or everything IPMA has issued (about 3 days ahead).
-- **Map**: districts, Madeira and the Azores island groups coloured by the highest warning level in the selected period. Click (or Tab + Enter) an area to filter the list; click it again to clear.
-- **Area filter**: the 18 districts plus the Madeira and Azores warning zones. Times are shown in local time (Azores warnings in Azores time).
+- **Map**: the 18 mainland districts, coloured by the highest warning level in the selected period. Click (or Tab + Enter) a district to filter the list; click it again to clear.
+- **Area filter**: the 18 districts. Times are shown in Lisbon time.
 - **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when IPMA issues or escalates a warning for that area. See [Telegram subscriptions](#telegram-subscriptions).
 - **Extra alerts** (not IPMA's): the site's own thresholds for heat, cold and low humidity, applied to IPMA's hourly forecast for every concelho. Shown in their own, clearly labelled section and, on request, in Telegram. See [Extra alerts](#extra-alerts).
 - **Good API citizenship**: a background poller fetches the feed every 5 minutes, whatever the traffic. Page views never reach IPMA.
@@ -29,7 +30,7 @@ upstream API on the browser's behalf.
 
 ## The map
 
-`internal/handler/web/map.svg` is generated once by `tools/mkmap` from [Natural Earth](https://www.naturalearthdata.com/) admin-1 boundaries (public domain) and committed. Each shape is a `<path data-areas="…">` listing the IPMA areas it shows. The three Azores island groups are drawn side by side, like on IPMA's map. Madeira island is a single shape for its three warning zones (north coast, south coast, mountains), coloured with the highest of the three, because those zones have no published boundaries. The page shows one frame at a time: the mainland by default, and the Açores or Madeira inset only when an area there is selected, so the mainland stays readable on phones. A Go test checks that every IPMA area is on the map exactly once.
+`internal/handler/web/map.svg` is generated once by `tools/mkmap` from [Natural Earth](https://www.naturalearthdata.com/) admin-1 boundaries (public domain) and committed. It shows mainland Portugal only; each district is a `<path data-areas="…">` naming its IPMA warning area. A Go test checks that every warning area is on the map exactly once.
 
 ```bash
 make map NE_ADMIN1=path/to/ne_10m_admin_1_states_provinces.geojson
@@ -37,9 +38,9 @@ make map NE_ADMIN1=path/to/ne_10m_admin_1_states_provinces.geojson
 
 ## Telegram subscriptions
 
-IPMA issues warnings per district (or Azores island group / Madeira zone), not per concelho. People still pick their **concelho**. Each of the 308 concelhos maps to the area(s) covering it (`internal/ipma/concelhos.go`, from INE/DGT CAOP data), and the bot says which area that is.
+IPMA issues warnings per district, not per concelho. People still pick their **concelho**. Each of the 278 mainland concelhos maps to its district's warning area (`internal/ipma/concelhos.go`, from INE/DGT CAOP data), and the bot says which district that is.
 
-- **Subscribing:** use the site's "Receber avisos no Telegram" card, which deep-links to `t.me/<bot>?start=<concelho>`. Or talk to the bot directly: type a concelho's name, or use `/subscrever` for region → district/island → concelho menus.
+- **Subscribing:** use the site's "Receber avisos no Telegram" card, which deep-links to `t.me/<bot>?start=<concelho>`. Or talk to the bot directly: type a concelho's name, or use `/subscrever` for district → concelho menus.
 - **Commands:** `/listar` (see and remove concelhos), `/avisos` (current warnings for your concelhos), `/extra` (turn extra alerts on or off), `/parar` (delete all your data), `/ajuda`.
 - **What triggers a message:** a new warning at or above your level, or a warning escalated to a higher level. Downgrades and text edits don't. Each chat gets one message per poll, listing every new warning.
 - **Duplicates:** the warnings already notified are stored in SQLite, so a restart doesn't repeat them.
@@ -58,8 +59,8 @@ Besides IPMA's warnings, the site computes its **own alerts** from IPMA's hourly
 | Humidade baixa (relative humidity) | ≤ 40 % | ≤ 30 % | ≤ 20 % |
 
 - **One alert per concelho, measure and local day**, at the highest level reached in hours that haven't passed yet, with the most extreme value and the hours involved.
-- **Data:** `api.ipma.pt/public-data/forecast/aggregate/<location>.json`, the file ipma.pt's own pages use. It is **undocumented**: if it changes, the extra alerts stop and IPMA warnings carry on. Each concelho uses its seat's forecast point; the ten island concelhos IPMA has no point for use the nearest one on the same island (`internal/forecast/locations_data.go`).
-- **Load on IPMA:** one sweep every `FORECAST_INTERVAL` (3h): ~300 requests, one per second, with `If-None-Match` / `If-Modified-Since` so unchanged files come back as `304`. About 2,400 small requests a day. A sweep stops after 5 failures in a row and retries with backoff.
+- **Data:** `api.ipma.pt/public-data/forecast/aggregate/<location>.json`, the file ipma.pt's own pages use. It is **undocumented**: if it changes, the extra alerts stop and IPMA warnings carry on. Each concelho uses its seat's forecast point (`internal/forecast/locations_data.go`).
+- **Load on IPMA:** one sweep every `FORECAST_INTERVAL` (3h): 278 requests, one per second, with `If-None-Match` / `If-Modified-Since` so unchanged files come back as `304`. About 2,200 small requests a day. A sweep stops after 5 failures in a row and retries with backoff.
 - **Telegram:** off by default; `/extra` turns it on for the chat's concelhos, with each subscription's minimum level. A message is sent when a concelho first reaches a level on a day, and again only if the level goes up (forecast wobbles stay quiet).
 - **Thresholds** live in `forecast.DefaultRules`; `RULES_FILE` overrides them without a release.
 
@@ -110,9 +111,8 @@ before the first successful poll.
   "fetchedAt": "2026-11-06T10:53:27Z",
   "warnings": [
     {
-      "areaId": "MRM",
-      "areaName": "Madeira – Regiões Montanhosas",
-      "region": "madeira",
+      "areaId": "LRA",
+      "areaName": "Leiria",
       "type": "Vento",
       "level": "orange",
       "start": "2026-11-07T18:00:00Z",
@@ -129,11 +129,11 @@ The extra alerts: `{"fetchedAt", "rules": [{measure, name, unit, below, yellow, 
 
 ### `GET /api/areas`
 
-The 25 IPMA warning areas (`id`, `name`, `region`, `timeZone`).
+The 18 mainland IPMA warning areas, one per district (`id`, `name`). IPMA's warnings for Madeira and the Azores are dropped when the feed is read.
 
 ### `GET /api/concelhos`
 
-All 308 concelhos: `id` (slug, used in deep links), `ine`, `name`, `label` (unique: "Lagoa (São Miguel)"), `district`, `region`, `areas`.
+The 278 mainland concelhos: `id` (slug, used in deep links), `ine`, `name`, `label` (display name), `district`, `areas`.
 
 ### `GET /api/config`
 

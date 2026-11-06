@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Avisos Meteorológicos</title>
-  <meta name="description" content="Avisos meteorológicos do IPMA em vigor em Portugal." />
+  <meta name="description" content="Avisos meteorológicos do IPMA em vigor em Portugal continental." />
   <link rel="stylesheet" href="pico.blue.min.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <header class="container-fluid">
@@ -17,7 +17,7 @@
       <ul class="filters">
         <li>
           <select id="area" aria-label="Área">
-            <option value="">Todo o país</option>
+            <option value="">Portugal continental</option>
           </select>
         </li>
       </ul>
@@ -43,7 +43,7 @@
           <li><span class="swatch lvl-orange"></span>Laranja</li>
           <li><span class="swatch lvl-red"></span>Vermelho</li>
         </ul>
-        <p class="map-hint">Nível mais alto no período escolhido. Toque numa zona para filtrar a lista. Açores e Madeira: escolha no menu de área.</p>
+        <p class="map-hint">Nível mais alto no período escolhido. Toque num distrito para filtrar a lista.</p>
       </section>
 
       <section class="list-panel" aria-label="Lista de avisos">
@@ -58,7 +58,7 @@
             <a id="subscribe-link" role="button" href="#" target="_blank" rel="noopener">Abrir no Telegram</a>
           </div>
           <small>No bot, o comando /extra junta os alertas extra (calor, frio e humidade baixa) do seu concelho.</small>
-          <small id="subscribe-hint">O IPMA emite avisos por distrito (ou grupo de ilhas), não por concelho.</small>
+          <small id="subscribe-hint">O IPMA emite avisos por distrito, não por concelho.</small>
           <small class="privacy">Guardamos só o identificador da conversa e os concelhos escolhidos. O comando /parar apaga tudo.</small>
         </article>
 
@@ -84,6 +84,6 @@
     <small>Dados: <a href="https://www.ipma.pt/pt/otempo/prev-sam/?p=avisos" target="_blank" rel="noopener">IPMA</a> · Mapa: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · Em caso de emergência ligue 112</small>
   </footer>
 
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>

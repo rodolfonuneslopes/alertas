@@ -4,8 +4,9 @@
 
 package ipma
 
-// concelhoRows lists all 308 concelhos: INE code (DTMM), name, and district
-// (mainland) or island (Madeira and the Azores).
+// concelhoRows lists the 278 mainland concelhos: INE code (DTMM), name and
+// district. Madeira and the Azores (INE districts 3x and 4x) are left out:
+// the app covers mainland Portugal only.
 var concelhoRows = [][3]string{
 	{"0101", "Águeda", "Aveiro"},
 	{"0102", "Albergaria-a-Velha", "Aveiro"},
@@ -285,34 +286,4 @@ var concelhoRows = [][3]string{
 	{"1822", "Vila Nova de Paiva", "Viseu"},
 	{"1823", "Viseu", "Viseu"},
 	{"1824", "Vouzela", "Viseu"},
-	{"3101", "Calheta", "Madeira"},
-	{"3102", "Câmara de Lobos", "Madeira"},
-	{"3103", "Funchal", "Madeira"},
-	{"3104", "Machico", "Madeira"},
-	{"3105", "Ponta do Sol", "Madeira"},
-	{"3106", "Porto Moniz", "Madeira"},
-	{"3107", "Ribeira Brava", "Madeira"},
-	{"3108", "Santa Cruz", "Madeira"},
-	{"3109", "Santana", "Madeira"},
-	{"3110", "São Vicente", "Madeira"},
-	{"3201", "Porto Santo", "Porto Santo"},
-	{"4101", "Vila do Porto", "Santa Maria"},
-	{"4201", "Lagoa", "São Miguel"},
-	{"4202", "Nordeste", "São Miguel"},
-	{"4203", "Ponta Delgada", "São Miguel"},
-	{"4204", "Povoação", "São Miguel"},
-	{"4205", "Ribeira Grande", "São Miguel"},
-	{"4206", "Vila Franca do Campo", "São Miguel"},
-	{"4301", "Angra do Heroísmo", "Terceira"},
-	{"4302", "Praia da Vitória", "Terceira"},
-	{"4401", "Santa Cruz da Graciosa", "Graciosa"},
-	{"4501", "Calheta", "São Jorge"},
-	{"4502", "Velas", "São Jorge"},
-	{"4601", "Lajes do Pico", "Pico"},
-	{"4602", "Madalena", "Pico"},
-	{"4603", "São Roque do Pico", "Pico"},
-	{"4701", "Horta", "Faial"},
-	{"4801", "Lajes das Flores", "Flores"},
-	{"4802", "Santa Cruz das Flores", "Flores"},
-	{"4901", "Corvo", "Corvo"},
 }

@@ -44,7 +44,7 @@ func Key(a Alert) string { return a.Concelho + "|" + string(a.Measure) + "|" + a
 // Evaluate turns one concelho's hourly forecast into alerts: for each rule
 // and local day, the highest level reached in hours that haven't ended yet.
 func Evaluate(c ipma.Concelho, points []Point, rules []Rule, now time.Time) []Alert {
-	loc := concelhoLocation(c)
+	loc := localLocation()
 	var out []Alert
 	for _, r := range rules {
 		byDay := map[string]*Alert{}
@@ -107,17 +107,9 @@ func CompareAlerts(a, b Alert) int {
 	)
 }
 
-// concelhoLocation is the timezone days are counted in: the Azores are an
-// hour behind the mainland and Madeira.
-func concelhoLocation(c ipma.Concelho) *time.Location {
-	name := "Europe/Lisbon"
-	switch c.Region {
-	case ipma.Acores:
-		name = "Atlantic/Azores"
-	case ipma.Madeira:
-		name = "Atlantic/Madeira"
-	}
-	if loc, err := time.LoadLocation(name); err == nil {
+// localLocation is the timezone alert days are counted in.
+func localLocation() *time.Location {
+	if loc, err := time.LoadLocation(ipma.TimeZone); err == nil {
 		return loc
 	}
 	return time.UTC

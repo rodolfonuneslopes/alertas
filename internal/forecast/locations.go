@@ -8,8 +8,7 @@ type Location struct {
 	Name string
 }
 
-// LocationFor returns the forecast point used for a concelho: its seat
-// where IPMA has one, otherwise the nearest point on the same island.
+// LocationFor returns the forecast point used for a concelho: its seat.
 func LocationFor(c ipma.Concelho) (Location, bool) {
 	l, ok := locationRows[c.INE]
 	return l, ok

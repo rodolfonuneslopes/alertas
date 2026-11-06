@@ -9,8 +9,8 @@ import (
 )
 
 func TestConcelhos_CompleteAndValid(t *testing.T) {
-	if len(ipma.Concelhos) != 308 {
-		t.Fatalf("want 308 concelhos, got %d", len(ipma.Concelhos))
+	if len(ipma.Concelhos) != 278 {
+		t.Fatalf("want 278 mainland concelhos, got %d", len(ipma.Concelhos))
 	}
 	slug := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	ids, ines, labels := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -46,8 +46,8 @@ func TestConcelhos_EveryAreaHasConcelhos(t *testing.T) {
 			t.Errorf("no concelho maps to %s (%s)", a.ID, a.Name)
 		}
 	}
-	// Spot checks against the official counts per region.
-	want := map[string]int{"LSB": 16, "VIS": 24, "PTO": 18, "AOR": 7, "ACE": 9, "AOC": 3, "MPS": 1, "MRM": 10}
+	// Spot checks against the official counts per district.
+	want := map[string]int{"LSB": 16, "VIS": 24, "PTO": 18, "FAR": 16, "STM": 21, "VCT": 10}
 	for area, n := range want {
 		if used[area] != n {
 			t.Errorf("%s: %d concelhos, want %d", area, used[area], n)
@@ -57,20 +57,13 @@ func TestConcelhos_EveryAreaHasConcelhos(t *testing.T) {
 
 func TestConcelhos_KnownMappings(t *testing.T) {
 	cases := map[string][]string{
-		"sintra":            {"LSB"},
-		"covilha":           {"CBO"},
-		"evora":             {"EVR"},
-		"funchal":           {"MCS", "MRM"},
-		"santana":           {"MCN", "MRM"},
-		"machico":           {"MCN", "MCS", "MRM"},
-		"porto-santo":       {"MPS"},
-		"ponta-delgada":     {"AOR"},
-		"horta":             {"ACE"},
-		"corvo":             {"AOC"},
-		"lagoa-faro":        {"FAR"},
-		"lagoa-sao-miguel":  {"AOR"},
-		"calheta-madeira":   {"MCS", "MRM"},
-		"calheta-sao-jorge": {"ACE"},
+		"sintra":                     {"LSB"},
+		"covilha":                    {"CBO"},
+		"evora":                      {"EVR"},
+		"lagoa":                      {"FAR"},
+		"vila-real-de-santo-antonio": {"FAR"},
+		"sao-joao-da-madeira":        {"AVR"},
+		"vila-nova-de-cerveira":      {"VCT"},
 	}
 	for id, want := range cases {
 		c, ok := ipma.ConcelhoByID(id)
@@ -84,14 +77,20 @@ func TestConcelhos_KnownMappings(t *testing.T) {
 	}
 }
 
-func TestConcelhos_SharedNamesAreDisambiguated(t *testing.T) {
-	c, _ := ipma.ConcelhoByID("lagoa-sao-miguel")
-	if c.Name != "Lagoa" || c.Label != "Lagoa (São Miguel)" {
-		t.Errorf("got %+v", c)
+func TestConcelhos_MainlandOnly(t *testing.T) {
+	for _, c := range ipma.Concelhos {
+		if c.INE[0] != '0' && c.INE[0] != '1' {
+			t.Errorf("%s (%s) is not on the mainland", c.Label, c.INE)
+		}
 	}
-	c, _ = ipma.ConcelhoByID("albergaria-a-velha")
-	if c.Label != "Albergaria-a-Velha" {
-		t.Errorf("unique names keep a plain label, got %q", c.Label)
+	for _, id := range []string{"funchal", "ponta-delgada", "horta", "porto-santo"} {
+		if _, ok := ipma.ConcelhoByID(id); ok {
+			t.Errorf("island concelho %q still listed", id)
+		}
+	}
+	c, _ := ipma.ConcelhoByID("lagoa")
+	if c.Name != "Lagoa" || c.Label != "Lagoa" || c.District != "Faro" {
+		t.Errorf("Lagoa (Faro) is the only Lagoa now, with a plain label: %+v", c)
 	}
 }
 
@@ -110,9 +109,9 @@ func TestFindConcelhos(t *testing.T) {
 		{"Sintra", []string{"Sintra"}},
 		{"evora", []string{"Évora"}}, // accents ignored
 		{"  SÃO BRÁS de alportel ", []string{"São Brás de Alportel"}},
-		{"lagoa", []string{"Lagoa (Faro)", "Lagoa (São Miguel)"}}, // both exact
-		{"lagoa (sao miguel)", []string{"Lagoa (São Miguel)"}},
-		{"porto", []string{"Porto"}}, // exact beats Porto de Mós, Porto Santo…
+		{"lagoa", []string{"Lagoa"}},
+		{"funchal", nil},             // islands are not covered
+		{"porto", []string{"Porto"}}, // exact beats Porto de Mós…
 		{"", nil},
 		{"xyzzy", nil},
 	}
@@ -133,7 +132,7 @@ func TestSlug(t *testing.T) {
 	cases := map[string]string{
 		"São Brás de Alportel":     "sao-bras-de-alportel",
 		"Freixo de Espada à Cinta": "freixo-de-espada-a-cinta",
-		"Lagoa (São Miguel)":       "lagoa-sao-miguel",
+		"Lagoa (Faro)":             "lagoa-faro",
 		"Albergaria-a-Velha":       "albergaria-a-velha",
 	}
 	for in, want := range cases {

@@ -164,7 +164,7 @@ func (b *Bot) handleMessage(ctx context.Context, m *telegram.Message) error {
 		if arg != "" {
 			return b.search(ctx, chat, arg)
 		}
-		return b.showRegions(ctx, chat, 0)
+		return b.showDistricts(ctx, chat, 0)
 	case "/listar", "/remover":
 		return b.showList(ctx, chat, 0)
 	case "/avisos":
@@ -191,10 +191,8 @@ func (b *Bot) handleCallback(ctx context.Context, q *telegram.CallbackQuery) err
 	var err error
 
 	switch kind {
-	case "menu":
-		err = b.showRegions(ctx, chat, msg)
-	case "reg":
-		err = b.showDistricts(ctx, chat, msg, ipma.Region(arg))
+	case "menu", "reg": // "reg:…" buttons from the old region menu may still be in chats
+		err = b.showDistricts(ctx, chat, msg)
 	case "dis":
 		err = b.showConcelhos(ctx, chat, msg, arg)
 	case "list":
@@ -260,7 +258,7 @@ func (b *Bot) helpText() string {
 		fmt.Fprintf(&s, "/%s — %s\n", c, Commands[c])
 	}
 	s.WriteString("\nRecebe uma mensagem quando o IPMA emite um aviso novo ou agrava um aviso, ")
-	s.WriteString("para a zona do seu concelho (distrito, ou grupo de ilhas).\n\n")
+	s.WriteString("para o distrito do seu concelho (só Portugal continental).\n\n")
 	if b.alerts != nil {
 		s.WriteString("Também pode ligar /extra: alertas do próprio site para calor, frio e humidade baixa, ")
 		s.WriteString("calculados com a previsão do IPMA para cada concelho (não são avisos do IPMA).\n\n")
@@ -273,49 +271,25 @@ func (b *Bot) helpText() string {
 	return s.String()
 }
 
-var regionLabels = []struct {
-	region ipma.Region
-	label  string
-}{{ipma.Continente, "Continente"}, {ipma.Madeira, "Madeira"}, {ipma.Acores, "Açores"}}
-
-func (b *Bot) showRegions(ctx context.Context, chat int64, msg int) error {
-	var r []telegram.InlineKeyboardButton
-	for _, rl := range regionLabels {
-		r = append(r, button(rl.label, "reg:"+string(rl.region)))
-	}
-	return b.show(ctx, chat, msg, "Escolha a região do seu concelho:", keyboard(r))
-}
-
-func (b *Bot) showDistricts(ctx context.Context, chat int64, msg int, region ipma.Region) error {
+func (b *Bot) showDistricts(ctx context.Context, chat int64, msg int) error {
 	var buttons []telegram.InlineKeyboardButton
 	for _, d := range districts {
-		if d.region == region {
-			buttons = append(buttons, button(d.name, "dis:"+d.slug))
-		}
+		buttons = append(buttons, button(d.name, "dis:"+d.slug))
 	}
-	if len(buttons) == 0 {
-		return b.showRegions(ctx, chat, msg)
-	}
-	prompt := "Escolha o distrito:"
-	if region != ipma.Continente {
-		prompt = "Escolha a ilha:"
-	}
-	rows := grid(buttons, 3)
-	rows = append(rows, row(button("« Voltar", "menu")))
-	return b.show(ctx, chat, msg, prompt, keyboard(rows...))
+	return b.show(ctx, chat, msg, "Escolha o distrito do seu concelho:", keyboard(grid(buttons, 3)...))
 }
 
 func (b *Bot) showConcelhos(ctx context.Context, chat int64, msg int, districtSlug string) error {
 	d, ok := districtBySlug[districtSlug]
 	if !ok {
-		return b.showRegions(ctx, chat, msg)
+		return b.showDistricts(ctx, chat, msg)
 	}
 	var buttons []telegram.InlineKeyboardButton
 	for _, c := range d.concelhos {
 		buttons = append(buttons, button(c.Name, "sub:"+c.ID))
 	}
 	rows := grid(buttons, 2)
-	rows = append(rows, row(button("« Voltar", "reg:"+string(d.region))))
+	rows = append(rows, row(button("« Voltar", "menu")))
 	return b.show(ctx, chat, msg, fmt.Sprintf("Escolha o concelho (%s):", html.EscapeString(d.name)), keyboard(rows...))
 }
 
@@ -582,16 +556,14 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// district groups concelhos for the menus: a mainland district, or an
-// island in Madeira and the Azores.
+// district groups concelhos for the menus.
 type district struct {
 	slug, name string
-	region     ipma.Region
 	concelhos  []ipma.Concelho
 }
 
 // districts is in ipma.Concelhos order (by INE code), which puts the
-// mainland districts in alphabetical order and the islands west to east.
+// districts in alphabetical order.
 var districts, districtBySlug = func() ([]*district, map[string]*district) {
 	var list []*district
 	bySlug := map[string]*district{}
@@ -599,7 +571,7 @@ var districts, districtBySlug = func() ([]*district, map[string]*district) {
 		slug := ipma.Slug(c.District)
 		d, ok := bySlug[slug]
 		if !ok {
-			d = &district{slug: slug, name: c.District, region: c.Region}
+			d = &district{slug: slug, name: c.District}
 			bySlug[slug] = d
 			list = append(list, d)
 		}

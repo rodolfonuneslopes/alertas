@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   filterByWindow, filterByArea, sortWarnings, groupByLevel, maxLevelByArea,
-  formatWindow, timeZoneFor, typeIcon, levelRank, levelForAreas, esc,
+  formatWindow, TIME_ZONE, typeIcon, levelRank, levelForAreas, esc,
   formatNumber, thresholdsText, filterAlertsByConcelho, concelhoKey, groupAlerts, formatDay, formatHours,
 } from '../../internal/handler/web/logic.js';
 
 const NOW = new Date('2026-11-06T12:00:00Z');
 const at = h => new Date(NOW.getTime() + h * 3_600_000).toISOString();
 const w = (areaId, level, startH, endH, extra = {}) => ({
-  areaId, areaName: areaId, region: 'continente', type: 'Vento', level,
+  areaId, areaName: areaId, type: 'Vento', level,
   start: at(startH), end: at(endH), text: '', ...extra,
 });
 
@@ -39,14 +39,14 @@ test('filterByArea with empty id returns everything', () => {
   assert.deepEqual(filterByArea(ws, 'PTO').map(x => x.areaId), ['PTO']);
 });
 
-test('filterByArea accepts several space-separated areas (Madeira island)', () => {
-  const ws = [w('MCN', 'yellow', 0, 1), w('MRM', 'red', 0, 1), w('MPS', 'yellow', 0, 1), w('LSB', 'yellow', 0, 1)];
-  assert.deepEqual(filterByArea(ws, 'MCN MCS MRM').map(x => x.areaId), ['MCN', 'MRM']);
+test('filterByArea accepts several space-separated areas', () => {
+  const ws = [w('LSB', 'yellow', 0, 1), w('STB', 'red', 0, 1), w('PTO', 'yellow', 0, 1)];
+  assert.deepEqual(filterByArea(ws, 'LSB STB').map(x => x.areaId), ['LSB', 'STB']);
 });
 
 test('levelForAreas returns the highest level among the areas, or undefined', () => {
-  const levels = { MCN: 'yellow', MRM: 'orange', LSB: 'red' };
-  assert.equal(levelForAreas(levels, 'MCN MCS MRM'), 'orange');
+  const levels = { STB: 'yellow', FAR: 'orange', LSB: 'red' };
+  assert.equal(levelForAreas(levels, 'STB FAR BJA'), 'orange');
   assert.equal(levelForAreas(levels, 'LSB'), 'red');
   assert.equal(levelForAreas(levels, 'PTO'), undefined);
   assert.equal(levelForAreas(levels, ''), undefined);
@@ -101,13 +101,6 @@ test('formatWindow shows both days when the window crosses midnight', () => {
   );
 });
 
-test('formatWindow uses the given timezone (Azores are UTC-1 in winter)', () => {
-  assert.equal(
-    formatWindow('2026-11-06T15:00:00Z', '2026-11-06T18:00:00Z', 'Atlantic/Azores'),
-    'sex 06, 14:00–17:00',
-  );
-});
-
 test('formatWindow follows summer time in Lisbon', () => {
   assert.equal(
     formatWindow('2026-07-01T12:00:00Z', '2026-07-01T15:00:00Z', 'Europe/Lisbon'),
@@ -115,10 +108,10 @@ test('formatWindow follows summer time in Lisbon', () => {
   );
 });
 
-test('timeZoneFor maps the Azores and defaults to Lisbon', () => {
-  assert.equal(timeZoneFor('acores'), 'Atlantic/Azores');
-  assert.equal(timeZoneFor('madeira'), 'Europe/Lisbon');
-  assert.equal(timeZoneFor('continente'), 'Europe/Lisbon');
+test('times default to mainland Portugal (Lisbon) time', () => {
+  assert.equal(TIME_ZONE, 'Europe/Lisbon');
+  assert.equal(formatWindow('2026-07-01T12:00:00Z', '2026-07-01T15:00:00Z'), 'qua 01, 13:00–16:00');
+  assert.equal(formatHours('2026-07-01T12:00:00Z', '2026-07-01T15:00:00Z'), '13:00–16:00');
 });
 
 test('typeIcon has a fallback for unknown types', () => {
@@ -144,10 +137,9 @@ const RULES = [
   { measure: 'humidade', name: 'Humidade baixa', unit: '%', below: true, yellow: 40, orange: 30, red: 20 },
 ];
 const CONCELHOS = new Map([
-  ['beja', { id: 'beja', label: 'Beja', areas: ['BJA'], region: 'continente' }],
-  ['serpa', { id: 'serpa', label: 'Serpa', areas: ['BJA'], region: 'continente' }],
-  ['guarda', { id: 'guarda', label: 'Guarda', areas: ['GDA'], region: 'continente' }],
-  ['funchal', { id: 'funchal', label: 'Funchal', areas: ['MCS', 'MRM'], region: 'madeira' }],
+  ['beja', { id: 'beja', label: 'Beja', areas: ['BJA'] }],
+  ['serpa', { id: 'serpa', label: 'Serpa', areas: ['BJA'] }],
+  ['guarda', { id: 'guarda', label: 'Guarda', areas: ['GDA'] }],
 ]);
 const al = (concelho, measure, level, value, day = '2026-11-06') => ({ concelho, measure, level, value, day, start: at(0), end: at(3) });
 
@@ -199,5 +191,4 @@ test('formatDay and formatHours', () => {
   assert.equal(formatDay('2026-11-07'), 'sáb 07');
   assert.equal(formatHours('2026-11-06T13:00:00Z', '2026-11-06T18:00:00Z', 'Europe/Lisbon'), '13:00–18:00');
   assert.equal(formatHours('2026-11-06T22:00:00Z', '2026-11-07T00:00:00Z', 'Europe/Lisbon'), '22:00–24:00');
-  assert.equal(formatHours('2026-11-06T13:00:00Z', '2026-11-06T18:00:00Z', 'Atlantic/Azores'), '12:00–17:00');
 });

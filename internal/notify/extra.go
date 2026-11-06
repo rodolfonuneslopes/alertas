@@ -76,10 +76,8 @@ func FormatAlert(ev forecast.Event, rules []forecast.Rule) string {
 	a := ev.Alert
 	r := RuleFor(rules, a.Measure)
 	name := a.Concelho
-	area := ""
 	if c, ok := ipma.ConcelhoByID(a.Concelho); ok {
 		name = c.Label
-		area = c.Areas[0] // only its timezone is used
 	}
 	var b strings.Builder
 	emoji := levelEmoji[a.Level]
@@ -88,7 +86,7 @@ func FormatAlert(ev forecast.Event, rules []forecast.Rule) string {
 	} else {
 		fmt.Fprintf(&b, "%s <b>%s · %s</b> — %s\n", emoji, html.EscapeString(r.Name), levelName[a.Level], html.EscapeString(name))
 	}
-	fmt.Fprintf(&b, "%s · %s", formatWindow(a.Start, a.End, area), html.EscapeString(ValuePhrase(r, a.Value)))
+	fmt.Fprintf(&b, "%s · %s", formatWindow(a.Start, a.End), html.EscapeString(ValuePhrase(r, a.Value)))
 	return b.String()
 }
 

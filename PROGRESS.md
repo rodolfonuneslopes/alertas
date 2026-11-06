@@ -4,34 +4,38 @@ _Last updated: 2026-11-06_
 
 ## Current state
 
-Phases 1, 2, 3 and 3b (extra alerts) are done; deployment (Phase 4) is next. The server polls the IPMA warnings feed every 5 minutes, keeps
+Phases 1, 2, 3 and 3b (extra alerts) are done; deployment (Phase 4) is next.
+**Mainland Portugal only**: Madeira and the Azores were removed on
+2026-11-06 (see Decisions log). The server polls the IPMA warnings feed every 5 minutes, drops warnings
+for areas outside the 18 districts, keeps
 the latest non-green, not-yet-ended warnings in memory and serves them at
 `/api/warnings`. The SPA lists them grouped by level (Vermelho → Laranja →
 Amarelo), with an area filter and a period selector (Agora / Próximas 24h /
 3 dias). Beside the list (above it on mobile) an SVG map colours each
-district / island group by the highest level in the selected period; clicking
+district by the highest level in the selected period; clicking
 a shape filters the list. With `TELEGRAM_BOT_TOKEN` set, a Telegram bot takes subscriptions per
 concelho (deep link from the site, name search, or menus), and the notifier
 messages subscribers about new/escalated warnings after each poll.
 **Extra alerts** (the owner's own thresholds, "não são avisos do IPMA"):
-every 3h the forecast poller sweeps IPMA's hourly forecast for all 308
-concelhos (299 forecast points, 1 req/s, conditional requests) and computes
+every 3h the forecast poller sweeps IPMA's hourly forecast for the 278
+mainland concelhos (278 forecast points, 1 req/s, conditional requests) and computes
 heat / cold / low-humidity alerts per concelho and day. They appear in their
 own section of the site (`/api/alerts`) and, for chats that turn on `/extra`,
 in Telegram.
 Mock mode reads `testdata/mock.json` on every poll. The Docker image
-builds and runs. Nothing is committed yet.
+builds and runs. The code is on GitHub (private repo
+`rodolfonuneslopes/alertas`, initial commit 8f8894d).
 
 ## Plan
 
 1. ~~Warnings list (parity with fogos)~~ ✅
-2. ~~**Map**~~ ✅: an offline-generated SVG of the 18 districts plus Madeira/Azores
-   insets (`<path id="LSB">`), coloured by `maxLevelByArea` (already in
-   `logic.js`). The Madeira island is drawn once, coloured with the highest
-   of MCN/MCS/MRM. Clicking an area filters the list.
+2. ~~**Map**~~ ✅: an offline-generated SVG of the 18 mainland districts
+   (`<path id="map-LSB">`), coloured by `maxLevelByArea` (already in
+   `logic.js`). Clicking a district filters the list. (Until 2026-11-06 it
+   also had Madeira/Azores insets.)
 3. ~~**Telegram subscriptions per concelho**~~ ✅:
-   - a static concelho → area table (308 concelhos, from DGT CAOP/INE; Madeira
-     concelhos map to their coast area + MRM);
+   - a static concelho → area table (278 mainland concelhos, from DGT
+     CAOP/INE; the 30 island concelhos were dropped on 2026-11-06);
    - SQLite (`modernc.org/sqlite`) for subscribers, subscriptions and
      warning_state;
    - pure diff logic (new / escalation; seed without notifying on first run);
@@ -61,12 +65,9 @@ builds and runs. Nothing is committed yet.
   assumption as the warnings (`ipma.FeedLocation`).
 - **Locations:** `internal/forecast/locations_data.go`, generated once from
   `public-data/forecast/locations.json` (scratchpad `scripts/mkloc.py`):
-  name match first, never a mountain (MRM) station or the Selvagens. 10
-  island concelhos without a point use the nearest one on the same island
-  (Ribeira Brava → Lugar de Baixo; Lagoa/Ribeira Grande/Vila Franca →
-  Ponta Delgada; Povoação → Nordeste; Praia da Vitória → Lajes; Calheta
-  (São Jorge) → Velas; Lajes do Pico/São Roque → Madalena; Lajes das Flores
-  → Santa Cruz das Flores). 308 concelhos → 299 points.
+  name match first. Every mainland concelho has its own point: 278
+  concelhos → 278 points. (The island rows, some of which borrowed the
+  nearest point on the same island, were dropped on 2026-11-06.)
 - **Fetching:** a sweep every `FORECAST_INTERVAL` (3h, min 1h; `off`
   disables) at 1 req/s with ETag/Last-Modified (304 reuses the cached
   points). A failed point keeps its last forecast; 5 failures in a row abort
@@ -98,6 +99,7 @@ builds and runs. Nothing is committed yet.
 - `awarenessLevelID`: green | yellow | orange | red. Every area × type has a
   green placeholder with empty text, which we filter out.
 - There are 25 areas (18 districts + MCN/MCS/MRM/MPS + AOC/ACE/AOR) and 8 types.
+  The app keeps only the 18 districts (`ipma.convert` drops the rest).
 - The feed includes future windows (about 3 days ahead).
 - **Timezone of startTime/endTime: UNVERIFIED.** The strings have no offset;
   we assume UTC (`ipma.FeedLocation`) because IPMA's forecast pages say they use
@@ -174,16 +176,29 @@ builds and runs. Nothing is committed yet.
   Madeira insets appear only when one of their areas is selected (owner's
   request, for small screens). Done client-side so `map.svg` (and `mkmap`)
   stay as they are; the map hint tells users the islands are in the menu.
+  (Superseded the same day: the islands were removed, see below.)
 - 2026-11-06: the site lists extra alerts only for one concelho the visitor
   picks (owner's request); the country-wide list was too long to be useful.
   Replaces the area-based filter (`filterAlertsByArea` removed). Alternatives
   turned down: show them only with a district selected, or drop them from
   the site.
+- 2026-11-06: **Madeira and the Azores removed; the app covers mainland
+  Portugal only** (owner's decision). IPMA's feed still carries island
+  areas: `ipma.convert` drops any area not in `ipma.Areas`, quietly (they
+  arrive every poll). `Region` and per-area time zones are gone; all times
+  are Lisbon time (`ipma.TimeZone`, `TIME_ZONE` in logic.js). Kept on
+  purpose: `Concelho.Areas` stays a list and the area filter still accepts
+  several codes (generic, cheap). Lagoa (Faro)'s id became `lagoa` (no
+  other Lagoa left); not deployed yet, so no saved subscriptions or links
+  break. Stale island subscriptions, should any exist, are already ignored
+  by the notifier and removable via `/listar`, so no store migration. Old
+  `reg:…` buttons in chats open the district list. Old `?area=AOR` links
+  and saved filters fall back to all districts.
 
 ## Done
 
 - [x] Extra alerts on the site only for a chosen concelho (search box in the section, shared `<datalist>` with the subscribe card), 27 JS tests
-- [x] Map shows one frame at a time: the mainland by default, the Açores or Madeira inset only when an area there is selected (dropdown, `?area=` link or click). Done in `app.js` (viewBox from each frame's `getBBox`); `map.svg` unchanged
+- [x] Madeira and the Azores removed: 18 areas, 278 concelhos and forecast points, feed filter, `Region`/per-area timezones gone (Lisbon time everywhere), bot menu straight to districts, mainland-only `map.svg` (306×600, regenerated with `tools/mkmap`), docs. Replaces the earlier one-frame-at-a-time map view.
 
 - [x] Phase 3b: extra alerts. `internal/forecast` (rules, Evaluate, Diff, ETag client, sweeping poller, mock), store migration 2, notifier `ProcessAlerts` (shares a send lock with warnings), bot `/extra`, `/api/alerts`, site section
 - [x] Tests: forecast (rules, decode, evaluate incl. Azores days, diff, 304s, sweep failure/abort, mock), store (extra, alert state, v1→v2 upgrade), notify, bot flows, handler, 6 new JS tests (26 total)
@@ -206,7 +221,7 @@ builds and runs. Nothing is committed yet.
 
 ## Next up
 
-0. Watch the first real sweeps: log line "forecast: N extra alerts from 299
+0. Watch the first real sweeps: log line "forecast: N extra alerts from 278
    locations", and how many 304s IPMA gives (ETag behaviour unverified: the
    file's Last-Modified changed between two fetches with identical content).
 
@@ -254,3 +269,9 @@ builds and runs. Nothing is committed yet.
   buttons, remembered after reload, area menu has no effect, clearing
   resets) and the subscribe card against a local fake Bot API (308 names in
   the shared list, deep link and hint still right). No console errors.
+- Islands removed (same day): ipma (areas, concelhos, feed filter),
+  forecast (locations, Lisbon days), notify (always "distrito de", no
+  "hora dos Açores"), bot (district menu), frontend (flat area menu, no
+  map frames, Lisbon time), `tools/mkmap` + regenerated `map.svg` (the old
+  generator was first checked to reproduce the committed map byte for byte
+  from Natural Earth v5.1.2), mock data, tests, docs.

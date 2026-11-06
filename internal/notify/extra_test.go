@@ -48,9 +48,9 @@ func TestFormatAlert(t *testing.T) {
 			t.Errorf("missing %q in %q", want, got)
 		}
 	}
-	ev = forecast.Event{Kind: forecast.Escalated, PrevLevel: ipma.Yellow, Alert: alert("horta", forecast.Cold, ipma.Red, -1)}
+	ev = forecast.Event{Kind: forecast.Escalated, PrevLevel: ipma.Yellow, Alert: alert("guarda", forecast.Cold, ipma.Red, -1)}
 	got = FormatAlert(ev, forecast.DefaultRules)
-	for _, want := range []string{"agravado para vermelho</b> (era amarelo)", "Horta", "14:00–17:00 (hora dos Açores)", "mín. -1 °C"} {
+	for _, want := range []string{"agravado para vermelho</b> (era amarelo)", "Guarda", "sex 06, 15:00–18:00", "mín. -1 °C"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

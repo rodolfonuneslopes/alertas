@@ -49,8 +49,8 @@ export function filterByWindow(warnings, window, now) {
   });
 }
 
-// areaIds is a space-separated list of IPMA area codes ("LSB", or
-// "MCN MCS MRM" for the whole of Madeira island); empty means everywhere.
+// areaIds is a space-separated list of IPMA area codes (usually one, e.g.
+// "LSB"); empty means everywhere.
 export function parseAreaIds(areaIds) {
   return (areaIds ?? '').split(/\s+/).filter(Boolean);
 }
@@ -107,17 +107,15 @@ export function levelForAreas(levelsByArea, areaIds) {
   return best;
 }
 
-export function timeZoneFor(region) {
-  return region === 'acores' ? 'Atlantic/Azores' : 'Europe/Lisbon';
-}
+// Times are shown in mainland Portugal's time, the only area covered.
+export const TIME_ZONE = 'Europe/Lisbon';
 
-// "sex 06, 15:00 → sáb 07, 00:00", or "sex 06, 15:00–18:00" within one day,
-// in the area's own timezone (the Azores are an hour behind the mainland).
+// "sex 06, 15:00 → sáb 07, 00:00", or "sex 06, 15:00–18:00" within one day.
 // Weekday names are fixed here because Intl's pt-PT "short" weekday differs
 // between ICU versions ("sex." in some browsers, "sexta" in Node).
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
-export function formatWindow(start, end, timeZone) {
+export function formatWindow(start, end, timeZone = TIME_ZONE) {
   const fmt = new Intl.DateTimeFormat('en-CA', {
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone,
@@ -200,7 +198,7 @@ export function formatDay(day) {
 }
 
 // "13:00–18:00" in the given timezone; an end at midnight reads 24:00.
-export function formatHours(start, end, timeZone) {
+export function formatHours(start, end, timeZone = TIME_ZONE) {
   const fmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
   const e = fmt.format(new Date(end));
   return `${fmt.format(new Date(start))}–${e === '00:00' ? '24:00' : e}`;

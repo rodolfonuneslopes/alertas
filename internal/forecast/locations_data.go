@@ -1,6 +1,7 @@
 // Code generated from api.ipma.pt/public-data/forecast/locations.json on
-// 2026-11-06. Concelhos without their own location use the nearest one on
-// the same island (marked). DO NOT EDIT by hand without checking the source.
+// 2026-11-06, mainland concelhos only. Every one has its own location; a
+// comment gives the concelho where IPMA spells it differently. DO NOT EDIT
+// by hand without checking the source.
 
 package forecast
 
@@ -285,34 +286,4 @@ var locationRows = map[string]Location{
 	"1822": {1182200, "Vila Nova de Paiva"},
 	"1823": {1182300, "Viseu"},
 	"1824": {1182400, "Vouzela"},
-	"3101": {2310123, "Ponta do Pargo"}, // Calheta
-	"3102": {2310200, "Câmara de Lobos"},
-	"3103": {2310300, "Funchal"},
-	"3104": {2310400, "Machico"},
-	"3105": {2310522, "Lugar de Baixo"}, // Ponta do Sol
-	"3106": {2310600, "Porto Moniz"},
-	"3107": {2310522, "Lugar de Baixo"},         // Ribeira Brava (nearest)
-	"3108": {2310800, "Santa Cruz - Aeroporto"}, // Santa Cruz
-	"3109": {2310900, "Santana"},
-	"3110": {2311000, "São Vicente"},
-	"3201": {2320100, "Porto Santo"},
-	"4101": {3410100, "Vila do Porto"},
-	"4201": {3420300, "Ponta Delgada"}, // Lagoa (nearest)
-	"4202": {3420200, "Nordeste"},
-	"4203": {3420300, "Ponta Delgada"},
-	"4204": {3420200, "Nordeste"},      // Povoação (nearest)
-	"4205": {3420300, "Ponta Delgada"}, // Ribeira Grande (nearest)
-	"4206": {3420300, "Ponta Delgada"}, // Vila Franca do Campo (nearest)
-	"4301": {3430100, "Angra do Heroísmo"},
-	"4302": {3430121, "Lajes"}, // Praia da Vitória (nearest)
-	"4401": {3440100, "Santa Cruz da Graciosa"},
-	"4501": {3450200, "Velas"}, // Calheta (nearest)
-	"4502": {3450200, "Velas"},
-	"4601": {3460200, "Madalena"}, // Lajes do Pico (nearest)
-	"4602": {3460200, "Madalena"},
-	"4603": {3460200, "Madalena"}, // São Roque do Pico (nearest)
-	"4701": {3470100, "Horta"},
-	"4801": {3480200, "Santa Cruz das Flores"}, // Lajes das Flores (nearest)
-	"4802": {3480200, "Santa Cruz das Flores"},
-	"4901": {3490100, "Vila do Corvo"}, // Corvo
 }

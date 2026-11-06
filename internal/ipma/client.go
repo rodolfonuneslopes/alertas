@@ -52,7 +52,6 @@ func (l Level) Rank() int {
 type Warning struct {
 	AreaID   string    `json:"areaId"`
 	AreaName string    `json:"areaName"`
-	Region   Region    `json:"region"`
 	Type     string    `json:"type"`
 	Level    Level     `json:"level"`
 	Start    time.Time `json:"start"`
@@ -127,12 +126,18 @@ func decodeRaw(r io.Reader) ([]rawWarning, error) {
 	return raw, nil
 }
 
-// convert resolves areas and parses times. An entry with unparseable times is
-// skipped (and logged) rather than failing the whole feed: one bad row
-// shouldn't hide every other warning in the country.
+// convert resolves areas and parses times. Entries for areas outside the
+// mainland list (Madeira, the Azores) are dropped quietly: the app covers
+// mainland Portugal only, and they come in every poll. An entry with
+// unparseable times is skipped (and logged) rather than failing the whole
+// feed: one bad row shouldn't hide every other warning in the country.
 func convert(raw []rawWarning) []Warning {
 	out := make([]Warning, 0, len(raw))
 	for _, r := range raw {
+		a, ok := AreaByID(r.AreaID)
+		if !ok {
+			continue
+		}
 		start, err1 := time.ParseInLocation(feedLayout, r.StartTime, FeedLocation)
 		end, err2 := time.ParseInLocation(feedLayout, r.EndTime, FeedLocation)
 		if err1 != nil || err2 != nil {
@@ -141,16 +146,12 @@ func convert(raw []rawWarning) []Warning {
 		}
 		w := Warning{
 			AreaID:   r.AreaID,
-			AreaName: r.AreaID,
+			AreaName: a.Name,
 			Type:     strings.TrimSpace(r.Type),
 			Level:    Level(strings.ToLower(strings.TrimSpace(r.Level))),
 			Start:    start,
 			End:      end,
 			Text:     strings.TrimSpace(r.Text),
-		}
-		if a, ok := AreaByID(r.AreaID); ok {
-			w.AreaName = a.Name
-			w.Region = a.Region
 		}
 		out = append(out, w)
 	}

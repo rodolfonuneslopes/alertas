@@ -17,7 +17,8 @@ mid-task. Commit only when the user asks.
 
 ## What this project is
 
-`alertas` shows **IPMA weather warnings for Portugal** (list + coloured map) and
+`alertas` shows **IPMA weather warnings for mainland Portugal** (list + coloured
+map; Madeira and the Azores are deliberately not covered) and
 sends new warnings to **Telegram subscribers who pick a concelho**. It is the
 sibling of `fogos` (`~/git/fogos/fogos`), and follows the same conventions.
 The full plan lives in `PROGRESS.md` → "Plan".
@@ -48,7 +49,7 @@ Non-commercial, public-interest. Be a polite API citizen.
 ```
 cmd/server/          entrypoint: env parsing, poller + HTTP server, graceful shutdown
 internal/ipma/       IPMA client, mock, warning areas
-internal/ipma/       (also) the 308 concelhos → warning areas table
+internal/ipma/       (also) the 278 mainland concelhos → warning areas table
 internal/warnings/   background poller + snapshot, Diff (new/escalated events)
 internal/forecast/   extra alerts: rules, hourly forecast client (ETag), sweeping poller, Diff
 internal/store/      SQLite: subscriptions, notified-warning state, meta
@@ -64,7 +65,7 @@ test/frontend/       node --test suites for logic.js
 ## IPMA API etiquette (non-negotiable)
 
 - All IPMA traffic goes through the pollers: warnings (default every 5 min,
-  minimum 1 min) and forecasts (one sweep of ~300 files at 1 req/s every
+  minimum 1 min) and forecasts (one sweep of 278 files at 1 req/s every
   3h, minimum 1h, conditional requests). Page views never cause upstream calls.
 - Extra alerts are the owner's thresholds, not IPMA's: every place that shows
   them must say "não são avisos do IPMA".

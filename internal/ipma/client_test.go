@@ -2,6 +2,7 @@ package ipma_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,7 +54,10 @@ func TestWarnings_CapturedFeed(t *testing.T) {
 }
 
 func TestWarnings_ParsesFields(t *testing.T) {
-	ts := serve(t, 200, `[{"text":" Rajadas até 130 km/h. ","awarenessTypeName":"Vento","idAreaAviso":"MRM",
+	// The Madeira row is dropped: the app covers mainland Portugal only.
+	ts := serve(t, 200, `[{"text":" Rajadas até 130 km/h. ","awarenessTypeName":"Vento","idAreaAviso":"LSB",
+		"startTime":"2026-11-07T18:00:00","awarenessLevelID":"Orange","endTime":"2026-11-08T00:00:00"},
+		{"text":"Rajadas até 130 km/h.","awarenessTypeName":"Vento","idAreaAviso":"MRM",
 		"startTime":"2026-11-07T18:00:00","awarenessLevelID":"Orange","endTime":"2026-11-08T00:00:00"}]`)
 
 	ws, err := ipma.New(ts.URL).Warnings(context.Background())
@@ -65,7 +69,7 @@ func TestWarnings_ParsesFields(t *testing.T) {
 	}
 	w := ws[0]
 	want := ipma.Warning{
-		AreaID: "MRM", AreaName: "Madeira – Regiões Montanhosas", Region: ipma.Madeira,
+		AreaID: "LSB", AreaName: "Lisboa",
 		Type: "Vento", Level: ipma.Orange, Text: "Rajadas até 130 km/h.",
 		Start: time.Date(2026, 11, 7, 18, 0, 0, 0, ipma.FeedLocation),
 		End:   time.Date(2026, 11, 8, 0, 0, 0, 0, ipma.FeedLocation),
@@ -75,14 +79,20 @@ func TestWarnings_ParsesFields(t *testing.T) {
 	}
 }
 
-func TestWarnings_UnknownAreaKeepsCode(t *testing.T) {
-	ts := serve(t, 200, `[{"idAreaAviso":"XYZ","awarenessLevelID":"yellow","startTime":"2026-11-07T18:00:00","endTime":"2026-11-08T00:00:00"}]`)
+func TestWarnings_DropsAreasOutsideMainland(t *testing.T) {
+	// Madeira (MCS, MPS), the Azores (AOR) and unknown codes are dropped.
+	row := `{"idAreaAviso":%q,"awarenessLevelID":"yellow","startTime":"2026-11-07T18:00:00","endTime":"2026-11-08T00:00:00"}`
+	var rows []string
+	for _, id := range []string{"MCS", "AOR", "FAR", "MPS", "XYZ"} {
+		rows = append(rows, fmt.Sprintf(row, id))
+	}
+	ts := serve(t, 200, "["+strings.Join(rows, ",")+"]")
 	ws, err := ipma.New(ts.URL).Warnings(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws[0].AreaName != "XYZ" {
-		t.Errorf("want area code as fallback name, got %q", ws[0].AreaName)
+	if len(ws) != 1 || ws[0].AreaID != "FAR" || ws[0].AreaName != "Faro" {
+		t.Errorf("want only the Faro warning, got %+v", ws)
 	}
 }
 
@@ -137,8 +147,11 @@ func TestLevelRank(t *testing.T) {
 }
 
 func TestAreas_UniqueAndComplete(t *testing.T) {
-	if len(ipma.Areas) != 25 {
-		t.Errorf("want 25 warning areas, got %d", len(ipma.Areas))
+	if len(ipma.Areas) != 18 {
+		t.Errorf("want 18 mainland warning areas, got %d", len(ipma.Areas))
+	}
+	if _, err := time.LoadLocation(ipma.TimeZone); err != nil {
+		t.Errorf("bad timezone %q: %v", ipma.TimeZone, err)
 	}
 	seen := map[string]bool{}
 	for _, a := range ipma.Areas {
@@ -146,8 +159,5 @@ func TestAreas_UniqueAndComplete(t *testing.T) {
 			t.Errorf("duplicate area %q", a.ID)
 		}
 		seen[a.ID] = true
-		if _, err := time.LoadLocation(a.TimeZone); err != nil {
-			t.Errorf("area %s: bad timezone %q", a.ID, a.TimeZone)
-		}
 	}
 }

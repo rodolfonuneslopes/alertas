@@ -53,11 +53,11 @@ func TestWarnings_ServesSnapshot(t *testing.T) {
 
 func TestAreas(t *testing.T) {
 	rec := get(t, handler.NewMux(fakeSource{}, handler.Config{}), "/api/areas")
-	var areas []struct{ ID, Name, Region string }
+	var areas []struct{ ID, Name string }
 	if err := json.Unmarshal(rec.Body.Bytes(), &areas); err != nil {
 		t.Fatal(err)
 	}
-	if len(areas) != 25 || areas[0].ID == "" || areas[0].Region == "" {
+	if len(areas) != 18 || areas[0].ID == "" || areas[0].Name == "" {
 		t.Errorf("unexpected areas payload: %+v", areas)
 	}
 }
@@ -106,7 +106,7 @@ func TestConcelhos(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &cs); err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 308 || cs[0].ID == "" || len(cs[0].Areas) == 0 {
+	if len(cs) != 278 || cs[0].ID == "" || len(cs[0].Areas) == 0 {
 		t.Errorf("unexpected concelhos payload: %d entries, first %+v", len(cs), cs[0])
 	}
 }

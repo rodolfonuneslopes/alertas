@@ -100,10 +100,9 @@ footer {
 }
 
 #map { max-width: 460px; margin: 0 auto; }
-/* The mainland alone is about twice as tall as it is wide: cap the height so
-   it fits the screen; the drawing scales down and stays centred. */
+/* The mainland is about twice as tall as it is wide: cap the height so it
+   fits the screen; the drawing scales down and stays centred. */
 .pt-map { display: block; width: 100%; height: auto; max-height: 70vh; }
-.pt-map .off { display: none; }
 
 .pt-map .area {
   fill: var(--lvl-none);
@@ -123,21 +122,6 @@ footer {
 .pt-map .area.selected {
   stroke: var(--pico-contrast);
   stroke-width: 2;
-}
-
-.pt-map .inset-frame {
-  fill: none;
-  stroke: var(--pico-muted-border-color);
-  stroke-width: 1;
-}
-.pt-map .inset-sep {
-  stroke: var(--pico-muted-border-color);
-  stroke-dasharray: 3 3;
-}
-.pt-map .inset-label {
-  fill: var(--pico-muted-color);
-  font-family: var(--pico-font-family);
-  font-size: 14px;
 }
 
 .legend {

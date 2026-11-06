@@ -39,16 +39,13 @@ func MinLevelLabel(l ipma.Level) string {
 }
 
 // AreaPhrase names a warning area the way a message should: "distrito de
-// Lisboa" on the mainland, the zone's own name elsewhere.
+// Lisboa".
 func AreaPhrase(areaID string) string {
 	a, ok := ipma.AreaByID(areaID)
 	if !ok {
 		return areaID
 	}
-	if a.Region == ipma.Continente {
-		return "distrito de " + a.Name
-	}
-	return a.Name
+	return "distrito de " + a.Name
 }
 
 // AreasPhrase names all the areas a concelho is covered by.
@@ -68,24 +65,18 @@ func joinPT(parts []string) string {
 	return strings.Join(parts[:len(parts)-1], ", ") + " e " + parts[len(parts)-1]
 }
 
-// formatWindow renders a time window in the area's timezone, matching the
+// formatWindow renders a time window in Portuguese time, matching the
 // website: "sex 06, 15:00–18:00" or "sex 06, 15:00 → sáb 07, 00:00".
-func formatWindow(start, end time.Time, areaID string) string {
+func formatWindow(start, end time.Time) string {
 	loc := time.UTC
-	a, ok := ipma.AreaByID(areaID)
-	if ok {
-		if l, err := time.LoadLocation(a.TimeZone); err == nil {
-			loc = l
-		}
+	if l, err := time.LoadLocation(ipma.TimeZone); err == nil {
+		loc = l
 	}
 	s, e := start.In(loc), end.In(loc)
 	day := func(t time.Time) string { return fmt.Sprintf("%s %02d", weekdays[t.Weekday()], t.Day()) }
 	out := fmt.Sprintf("%s, %s → %s, %s", day(s), s.Format("15:04"), day(e), e.Format("15:04"))
 	if day(s) == day(e) && s.YearDay() == e.YearDay() {
 		out = fmt.Sprintf("%s, %s–%s", day(s), s.Format("15:04"), e.Format("15:04"))
-	}
-	if ok && a.Region == ipma.Acores {
-		out += " (hora dos Açores)"
 	}
 	return out
 }
@@ -155,7 +146,7 @@ func FormatWarning(m Matched) string {
 	area := AreaPhrase(w.AreaID)
 	area = strings.ToUpper(area[:1]) + area[1:]
 	fmt.Fprintf(&b, "%s (%s)\n", html.EscapeString(area), html.EscapeString(joinPT(m.Concelhos)))
-	b.WriteString(formatWindow(w.Start, w.End, w.AreaID))
+	b.WriteString(formatWindow(w.Start, w.End))
 	if w.Text != "" {
 		b.WriteString("\n" + html.EscapeString(w.Text))
 	}

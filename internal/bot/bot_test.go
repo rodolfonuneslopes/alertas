@@ -145,7 +145,7 @@ func subs(t *testing.T, st *store.Store) []store.Subscription {
 
 func lsbWarning() ipma.Warning {
 	now := time.Now()
-	return ipma.Warning{AreaID: "LSB", AreaName: "Lisboa", Region: ipma.Continente, Type: "Vento", Level: ipma.Orange,
+	return ipma.Warning{AreaID: "LSB", AreaName: "Lisboa", Type: "Vento", Level: ipma.Orange,
 		Start: now.Add(-time.Hour), End: now.Add(time.Hour), Text: "Rajadas até 100 km/h."}
 }
 
@@ -188,10 +188,15 @@ func TestPlainTextSearch(t *testing.T) {
 	}
 
 	api.reset()
-	text(b, "private", "lagoa") // two exact matches: asks which
+	text(b, "private", "ponte") // Ponte da Barca, de Lima, de Sor: asks which
 	bs := api.last(t).buttons()
-	if _, ok := bs["sub:lagoa-faro"]; !ok || len(bs) != 2 {
-		t.Errorf("want both Lagoas as buttons, got %v", bs)
+	if _, ok := bs["sub:ponte-de-lima"]; !ok || len(bs) != 3 {
+		t.Errorf("want the three Pontes as buttons, got %v", bs)
+	}
+
+	text(b, "private", "funchal") // islands are not covered
+	if !strings.Contains(api.last(t).text, "Não encontrei") {
+		t.Errorf("island search: %s", api.last(t).text)
 	}
 
 	text(b, "private", "xyzzy")
@@ -223,18 +228,20 @@ func TestGroupIgnoresPlainText(t *testing.T) {
 func TestMenuFlow(t *testing.T) {
 	b, api, st := newBot(t)
 
-	text(b, "private", "/subscrever")
-	if _, ok := api.last(t).buttons()["reg:acores"]; !ok {
-		t.Fatalf("region menu: %v", api.last(t).buttons())
+	text(b, "private", "/subscrever") // straight to the 18 districts
+	if bs := api.last(t).buttons(); len(bs) != 18 || bs["dis:lisboa"] == "" {
+		t.Fatalf("district menu: %v", bs)
 	}
-	press(b, "reg:continente")
-	m := api.last(t)
-	if m.edit != 77 || len(m.buttons()) != 19 { // 18 districts + back
-		t.Fatalf("district menu should edit in place with 18 districts: edit=%d buttons=%d", m.edit, len(m.buttons()))
-	}
+	// A button from the old Continente/Madeira/Açores menu, still in a
+	// chat, opens the district list too.
 	press(b, "reg:acores")
-	if bs := api.last(t).buttons(); len(bs) != 10 { // 9 islands + back
-		t.Errorf("Azores islands: %v", bs)
+	m := api.last(t)
+	if m.edit != 77 || len(m.buttons()) != 18 {
+		t.Fatalf("old region button should edit in place to the 18 districts: edit=%d buttons=%d", m.edit, len(m.buttons()))
+	}
+	press(b, "menu")
+	if len(api.last(t).buttons()) != 18 {
+		t.Errorf("menu: %v", api.last(t).buttons())
 	}
 	press(b, "dis:lisboa")
 	if _, ok := api.last(t).buttons()["sub:sintra"]; !ok {
@@ -369,14 +376,12 @@ func TestRunStoresOffset(t *testing.T) {
 }
 
 func TestDistrictsIndex(t *testing.T) {
-	count := map[ipma.Region]int{}
 	total := 0
 	for _, d := range districts {
-		count[d.region]++
 		total += len(d.concelhos)
 	}
-	if count[ipma.Continente] != 18 || count[ipma.Madeira] != 2 || count[ipma.Acores] != 9 || total != 308 {
-		t.Errorf("districts: %v, %d concelhos", count, total)
+	if len(districts) != 18 || total != 278 {
+		t.Errorf("districts: %d, %d concelhos", len(districts), total)
 	}
 	for _, d := range districts {
 		if len("dis:"+d.slug) > 64 {

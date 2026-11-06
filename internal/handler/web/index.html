@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt" data-theme="auto">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Avisos Meteorológicos</title>
+  <meta name="description" content="Avisos meteorológicos do IPMA em vigor em Portugal." />
+  <link rel="stylesheet" href="pico.blue.min.css?v=1" />
+  <link rel="stylesheet" href="styles.css?v=8" />
+</head>
+<body>
+  <header class="container-fluid">
+    <nav>
+      <ul>
+        <li><strong>⚠️ Avisos Meteorológicos</strong></li>
+      </ul>
+      <ul class="filters">
+        <li>
+          <select id="area" aria-label="Área">
+            <option value="">Todo o país</option>
+          </select>
+        </li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="toolbar">
+      <div role="group" id="window" aria-label="Período">
+        <button type="button" data-window="now">Agora</button>
+        <button type="button" data-window="24h">Próximas 24h</button>
+        <button type="button" data-window="all">3 dias</button>
+      </div>
+      <small id="updated"></small>
+    </div>
+
+    <div class="layout">
+      <section class="map-panel" aria-label="Mapa">
+        <div id="map"></div>
+        <ul class="legend" aria-label="Legenda">
+          <li><span class="swatch lvl-none"></span>Sem aviso</li>
+          <li><span class="swatch lvl-yellow"></span>Amarelo</li>
+          <li><span class="swatch lvl-orange"></span>Laranja</li>
+          <li><span class="swatch lvl-red"></span>Vermelho</li>
+        </ul>
+        <p class="map-hint">Nível mais alto no período escolhido. Toque numa zona para filtrar a lista. Açores e Madeira: escolha no menu de área.</p>
+      </section>
+
+      <section class="list-panel" aria-label="Lista de avisos">
+        <!-- Shared by the subscribe card and the extra-alerts picker. -->
+        <datalist id="concelhos"></datalist>
+
+        <article id="subscribe" class="subscribe" hidden>
+          <h2>🔔 Receber avisos no Telegram</h2>
+          <p>Escolha o seu concelho e abra o bot: recebe uma mensagem quando o IPMA emitir ou agravar um aviso para a sua zona.</p>
+          <div role="group">
+            <input id="concelho" list="concelhos" placeholder="O seu concelho" aria-label="O seu concelho" autocomplete="off" />
+            <a id="subscribe-link" role="button" href="#" target="_blank" rel="noopener">Abrir no Telegram</a>
+          </div>
+          <small>No bot, o comando /extra junta os alertas extra (calor, frio e humidade baixa) do seu concelho.</small>
+          <small id="subscribe-hint">O IPMA emite avisos por distrito (ou grupo de ilhas), não por concelho.</small>
+          <small class="privacy">Guardamos só o identificador da conversa e os concelhos escolhidos. O comando /parar apaga tudo.</small>
+        </article>
+
+        <p id="status" hidden></p>
+        <div id="warnings" class="warning-list"></div>
+
+        <section id="extra" class="extra" hidden aria-labelledby="extra-title">
+          <h2 id="extra-title">🌡️ Alertas extra</h2>
+          <p class="extra-note">
+            <strong>Não são avisos do IPMA.</strong>
+            Calculados por este site com a previsão hora a hora do IPMA para cada concelho (próximos 3 dias).
+          </p>
+          <ul id="extra-rules" class="extra-rules"></ul>
+          <input id="extra-concelho" class="extra-concelho" type="search" list="concelhos" placeholder="Escolha um concelho" aria-label="Concelho para os alertas extra" autocomplete="off" />
+          <p id="extra-status" class="extra-status" hidden></p>
+          <div id="extra-list" class="warning-list"></div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <footer class="container-fluid">
+    <small>Dados: <a href="https://www.ipma.pt/pt/otempo/prev-sam/?p=avisos" target="_blank" rel="noopener">IPMA</a> · Mapa: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · Em caso de emergência ligue 112</small>
+  </footer>
+
+  <script type="module" src="app.js?v=9"></script>
+</body>
+</html>

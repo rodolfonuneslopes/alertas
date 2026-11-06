@@ -1,0 +1,28 @@
+# Test binary and coverage
+*.test
+*.out
+coverage.*
+
+# Go workspace
+go.work
+go.work.sum
+
+# Local config: never commit secrets
+.env
+
+# Compiled binary
+/alertas
+
+# Local SQLite databases (Phase 3)
+*.db
+*.db-wal
+*.db-shm
+
+# Editor/IDE
+.vscode/
+
+# Task briefs for coding sessions: local only
+implementation-docs/
+
+# Node (only used to run the frontend tests; no dependencies today)
+node_modules/

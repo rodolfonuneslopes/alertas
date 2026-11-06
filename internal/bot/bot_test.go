@@ -1,0 +1,470 @@
+package bot
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rodolfonuneslopes/alertas/internal/forecast"
+	"github.com/rodolfonuneslopes/alertas/internal/ipma"
+	"github.com/rodolfonuneslopes/alertas/internal/store"
+	"github.com/rodolfonuneslopes/alertas/internal/telegram"
+	"github.com/rodolfonuneslopes/alertas/internal/warnings"
+)
+
+var ctx = context.Background()
+
+// sent is one message the bot sent or edited.
+type sent struct {
+	chat   int64
+	edit   int // message id when edited, 0 when sent
+	text   string
+	markup *telegram.InlineKeyboardMarkup
+}
+
+func (s sent) buttons() map[string]string { // callback data → text
+	out := map[string]string{}
+	if s.markup != nil {
+		for _, r := range s.markup.InlineKeyboard {
+			for _, b := range r {
+				out[b.CallbackData] = b.Text
+			}
+		}
+	}
+	return out
+}
+
+type fakeAPI struct {
+	mu       sync.Mutex
+	out      []sent
+	answered []string
+	updates  chan []telegram.Update
+	offsets  []int64
+}
+
+func (f *fakeAPI) GetUpdates(ctx context.Context, offset int64, _ time.Duration) ([]telegram.Update, error) {
+	f.mu.Lock()
+	f.offsets = append(f.offsets, offset)
+	f.mu.Unlock()
+	select {
+	case u := <-f.updates:
+		return u, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (f *fakeAPI) SendMessage(_ context.Context, chat int64, text string, kb *telegram.InlineKeyboardMarkup) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.out = append(f.out, sent{chat: chat, text: text, markup: kb})
+	return nil
+}
+
+func (f *fakeAPI) EditMessageText(_ context.Context, chat int64, msg int, text string, kb *telegram.InlineKeyboardMarkup) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.out = append(f.out, sent{chat: chat, edit: msg, text: text, markup: kb})
+	return nil
+}
+
+func (f *fakeAPI) AnswerCallbackQuery(_ context.Context, id, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answered = append(f.answered, id)
+	return nil
+}
+
+func (f *fakeAPI) last(t *testing.T) sent {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.out) == 0 {
+		t.Fatal("bot sent nothing")
+	}
+	return f.out[len(f.out)-1]
+}
+
+func (f *fakeAPI) reset() {
+	f.mu.Lock()
+	f.out = nil
+	f.mu.Unlock()
+}
+
+type fakeSnaps struct {
+	snap warnings.Snapshot
+	ok   bool
+}
+
+func (f fakeSnaps) Snapshot() (warnings.Snapshot, bool) { return f.snap, f.ok }
+
+type fakeAlerts struct {
+	alerts []forecast.Alert
+	ok     bool
+}
+
+func (f *fakeAlerts) Snapshot() (forecast.Snapshot, bool) {
+	return forecast.Snapshot{Rules: forecast.DefaultRules, Alerts: f.alerts}, f.ok
+}
+func (f *fakeAlerts) Rules() []forecast.Rule { return forecast.DefaultRules }
+
+const chat = int64(1001)
+
+func newBot(t *testing.T, ws ...ipma.Warning) (*Bot, *fakeAPI, *store.Store) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "bot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	api := &fakeAPI{updates: make(chan []telegram.Update, 4)}
+	return New(api, st, fakeSnaps{snap: warnings.Snapshot{Warnings: ws}, ok: true}, &fakeAlerts{}, "https://alertas.example"), api, st
+}
+
+func text(b *Bot, chatType, msg string) {
+	b.Handle(ctx, telegram.Update{Message: &telegram.Message{MessageID: 1, Chat: telegram.Chat{ID: chat, Type: chatType}, Text: msg}})
+}
+
+func press(b *Bot, data string) {
+	b.Handle(ctx, telegram.Update{CallbackQuery: &telegram.CallbackQuery{
+		ID: "cb-" + data, Data: data, Message: &telegram.Message{MessageID: 77, Chat: telegram.Chat{ID: chat, Type: "private"}},
+	}})
+}
+
+func subs(t *testing.T, st *store.Store) []store.Subscription {
+	t.Helper()
+	s, err := st.Subscriptions(ctx, chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func lsbWarning() ipma.Warning {
+	now := time.Now()
+	return ipma.Warning{AreaID: "LSB", AreaName: "Lisboa", Region: ipma.Continente, Type: "Vento", Level: ipma.Orange,
+		Start: now.Add(-time.Hour), End: now.Add(time.Hour), Text: "Rajadas até 100 km/h."}
+}
+
+func TestStartDeepLinkSubscribesAndShowsCurrent(t *testing.T) {
+	b, api, st := newBot(t, lsbWarning())
+	text(b, "private", "/start sintra")
+
+	if s := subs(t, st); len(s) != 1 || s[0].Concelho != "sintra" || s[0].MinLevel != ipma.Yellow {
+		t.Fatalf("subscriptions: %+v", s)
+	}
+	if len(api.out) != 2 {
+		t.Fatalf("want confirmation + current warnings, got %d messages", len(api.out))
+	}
+	conf := api.out[0]
+	if !strings.Contains(conf.text, "<b>Sintra</b>") || !strings.Contains(conf.text, "distrito de Lisboa") {
+		t.Errorf("confirmation: %s", conf.text)
+	}
+	if _, ok := conf.buttons()["lvl:sintra:red"]; !ok {
+		t.Errorf("missing level buttons: %v", conf.buttons())
+	}
+	if cur := api.out[1].text; !strings.Contains(cur, "Aviso laranja · Vento") || !strings.Contains(cur, "(Sintra)") {
+		t.Errorf("current warnings: %s", cur)
+	}
+}
+
+func TestStartWithoutPayloadShowsHelp(t *testing.T) {
+	b, api, st := newBot(t)
+	text(b, "private", "/start")
+	if len(subs(t, st)) != 0 || !strings.Contains(api.last(t).text, "/subscrever") {
+		t.Errorf("want help and no subscription, got %q", api.last(t).text)
+	}
+}
+
+func TestPlainTextSearch(t *testing.T) {
+	b, api, st := newBot(t)
+
+	text(b, "private", "evora") // single match: subscribes
+	if s := subs(t, st); len(s) != 1 || s[0].Concelho != "evora" {
+		t.Fatalf("subscriptions: %+v", s)
+	}
+
+	api.reset()
+	text(b, "private", "lagoa") // two exact matches: asks which
+	bs := api.last(t).buttons()
+	if _, ok := bs["sub:lagoa-faro"]; !ok || len(bs) != 2 {
+		t.Errorf("want both Lagoas as buttons, got %v", bs)
+	}
+
+	text(b, "private", "xyzzy")
+	if !strings.Contains(api.last(t).text, "Não encontrei") {
+		t.Errorf("no-match reply: %s", api.last(t).text)
+	}
+
+	text(b, "private", "a") // matches far too many
+	if !strings.Contains(api.last(t).text, "Escreva mais do nome") {
+		t.Errorf("too-many reply: %s", api.last(t).text)
+	}
+	if len(subs(t, st)) != 1 {
+		t.Error("searches with several results must not subscribe")
+	}
+}
+
+func TestGroupIgnoresPlainText(t *testing.T) {
+	b, api, _ := newBot(t)
+	text(b, "group", "sintra")
+	if len(api.out) != 0 {
+		t.Errorf("bot replied to a plain group message: %+v", api.out)
+	}
+	text(b, "group", "/ajuda@AlertasBot")
+	if len(api.out) != 1 {
+		t.Error("bot should answer commands addressed to it in groups")
+	}
+}
+
+func TestMenuFlow(t *testing.T) {
+	b, api, st := newBot(t)
+
+	text(b, "private", "/subscrever")
+	if _, ok := api.last(t).buttons()["reg:acores"]; !ok {
+		t.Fatalf("region menu: %v", api.last(t).buttons())
+	}
+	press(b, "reg:continente")
+	m := api.last(t)
+	if m.edit != 77 || len(m.buttons()) != 19 { // 18 districts + back
+		t.Fatalf("district menu should edit in place with 18 districts: edit=%d buttons=%d", m.edit, len(m.buttons()))
+	}
+	press(b, "reg:acores")
+	if bs := api.last(t).buttons(); len(bs) != 10 { // 9 islands + back
+		t.Errorf("Azores islands: %v", bs)
+	}
+	press(b, "dis:lisboa")
+	if _, ok := api.last(t).buttons()["sub:sintra"]; !ok {
+		t.Fatalf("Lisboa concelhos: %v", api.last(t).buttons())
+	}
+	press(b, "sub:sintra")
+	press(b, "lvl:sintra:red")
+	if s := subs(t, st); len(s) != 1 || s[0].MinLevel != ipma.Red {
+		t.Fatalf("subscriptions: %+v", s)
+	}
+	if !strings.Contains(api.last(t).text, "só vermelho") || api.last(t).buttons()["lvl:sintra:red"] != "✓ Só vermelho" {
+		t.Errorf("level confirmation: %s %v", api.last(t).text, api.last(t).buttons())
+	}
+
+	if len(api.answered) != 5 {
+		t.Errorf("every button press must be answered, got %d of 5", len(api.answered))
+	}
+}
+
+func TestBadCallbackDataIsHarmless(t *testing.T) {
+	b, api, st := newBot(t)
+	for _, d := range []string{"lvl:sintra:purple", "sub:nope", "dis:nowhere", "zzz", ""} {
+		press(b, d)
+	}
+	if len(subs(t, st)) != 0 {
+		t.Error("bad callbacks created a subscription")
+	}
+	if len(api.answered) != 5 {
+		t.Errorf("all presses answered: %d", len(api.answered))
+	}
+}
+
+func TestListAndRemove(t *testing.T) {
+	b, api, st := newBot(t)
+	text(b, "private", "/listar")
+	if !strings.Contains(api.last(t).text, "Ainda não segue") {
+		t.Errorf("empty list: %s", api.last(t).text)
+	}
+
+	text(b, "private", "sintra")
+	text(b, "private", "porto")
+	text(b, "private", "/listar")
+	l := api.last(t)
+	if !strings.Contains(l.text, "Sintra — amarelo ou superior") || !strings.Contains(l.text, "Porto") {
+		t.Errorf("list: %s", l.text)
+	}
+	if _, ok := l.buttons()["del:sintra"]; !ok {
+		t.Fatalf("remove buttons: %v", l.buttons())
+	}
+	press(b, "del:sintra")
+	if s := subs(t, st); len(s) != 1 || s[0].Concelho != "porto" {
+		t.Errorf("after remove: %+v", s)
+	}
+	if strings.Contains(api.last(t).text, "Sintra") {
+		t.Errorf("list not refreshed: %s", api.last(t).text)
+	}
+}
+
+func TestStopDeletesEverything(t *testing.T) {
+	b, api, st := newBot(t)
+	text(b, "private", "sintra")
+	text(b, "private", "/parar")
+	press(b, "stop:no")
+	if len(subs(t, st)) != 1 {
+		t.Fatal("cancel must not delete")
+	}
+	press(b, "stop:yes")
+	if len(subs(t, st)) != 0 || !strings.Contains(api.last(t).text, "Apaguei") {
+		t.Errorf("stop: subs=%v reply=%q", subs(t, st), api.last(t).text)
+	}
+}
+
+func TestAvisos(t *testing.T) {
+	b, api, _ := newBot(t, lsbWarning())
+	text(b, "private", "/avisos")
+	if !strings.Contains(api.last(t).text, "Ainda não segue") {
+		t.Errorf("no subscriptions: %s", api.last(t).text)
+	}
+	text(b, "private", "porto") // no warning there
+	text(b, "private", "/avisos")
+	if !strings.Contains(api.last(t).text, "Sem avisos") {
+		t.Errorf("no warnings: %s", api.last(t).text)
+	}
+	text(b, "private", "cascais")
+	text(b, "private", "/avisos")
+	if got := api.last(t).text; !strings.Contains(got, "Aviso laranja") || !strings.Contains(got, "(Cascais)") {
+		t.Errorf("warnings: %s", got)
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	b, api, _ := newBot(t)
+	text(b, "private", "/foo")
+	if !strings.HasPrefix(api.last(t).text, "Não conheço esse comando") {
+		t.Errorf("got %q", api.last(t).text)
+	}
+}
+
+func TestRunStoresOffset(t *testing.T) {
+	b, api, st := newBot(t)
+	api.updates <- []telegram.Update{
+		{UpdateID: 500, Message: &telegram.Message{Chat: telegram.Chat{ID: chat, Type: "private"}, Text: "sintra"}},
+		{UpdateID: 501, Message: &telegram.Message{Chat: telegram.Chat{ID: chat, Type: "private"}, Text: "/listar"}},
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { b.Run(rctx); close(done) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if v, _ := st.Meta(ctx, offsetKey); v == "502" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("offset not stored")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	// A restarted bot resumes from the stored offset.
+	b2 := New(api, st, fakeSnaps{}, nil, "")
+	rctx2, cancel2 := context.WithCancel(ctx)
+	go func() { time.Sleep(50 * time.Millisecond); cancel2() }()
+	b2.Run(rctx2)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if last := api.offsets[len(api.offsets)-1]; last != 502 {
+		t.Errorf("restart polled from offset %d, want 502", last)
+	}
+}
+
+func TestDistrictsIndex(t *testing.T) {
+	count := map[ipma.Region]int{}
+	total := 0
+	for _, d := range districts {
+		count[d.region]++
+		total += len(d.concelhos)
+	}
+	if count[ipma.Continente] != 18 || count[ipma.Madeira] != 2 || count[ipma.Acores] != 9 || total != 308 {
+		t.Errorf("districts: %v, %d concelhos", count, total)
+	}
+	for _, d := range districts {
+		if len("dis:"+d.slug) > 64 {
+			t.Errorf("callback data too long for %s", d.slug)
+		}
+	}
+}
+
+func TestExtraFlow(t *testing.T) {
+	b, api, st := newBot(t)
+	now := time.Now()
+	b.alerts = &fakeAlerts{ok: true, alerts: []forecast.Alert{{
+		Concelho: "beja", Measure: forecast.Heat, Level: ipma.Orange, Value: 38.4,
+		Day: now.Format(time.DateOnly), Start: now, End: now.Add(2 * time.Hour),
+	}}}
+
+	text(b, "private", "/extra")
+	if got := api.last(t); !strings.Contains(got.text, "Primeiro escolha um concelho") || !strings.Contains(got.text, "≤ 7 / 4 / 0 °C") {
+		t.Errorf("/extra without concelhos: %q", got.text)
+	}
+
+	api.reset()
+	text(b, "private", "/start beja")
+	confirm := api.out[len(api.out)-1]
+	for _, m := range api.out {
+		if strings.Contains(m.text, "Vai receber avisos para") {
+			confirm = m
+		}
+	}
+	if !strings.Contains(confirm.text, "/extra") {
+		t.Errorf("subscription confirmation should mention /extra: %q", confirm.text)
+	}
+	for _, m := range api.out {
+		if strings.Contains(m.text, "Calor ·") {
+			t.Errorf("extra alert sent before opting in: %q", m.text)
+		}
+	}
+
+	api.reset()
+	text(b, "private", "/extra")
+	if got := api.last(t); got.buttons()["ext:on"] == "" || !strings.Contains(got.text, "desligados") {
+		t.Fatalf("/extra when off: %q %v", got.text, got.buttons())
+	}
+
+	api.reset()
+	press(b, "ext:on")
+	if on, _ := st.Extra(ctx, chat); !on {
+		t.Fatal("ext:on didn't save")
+	}
+	if len(api.out) != 2 || !strings.Contains(api.out[0].text, "ligados") || api.out[0].buttons()["ext:off"] == "" {
+		t.Fatalf("after ext:on: %+v", api.out)
+	}
+	if cur := api.out[1].text; !strings.Contains(cur, "Calor · laranja") || !strings.Contains(cur, "não são avisos do IPMA") {
+		t.Errorf("current extra alerts on opt-in: %q", cur)
+	}
+
+	api.reset()
+	text(b, "private", "/avisos")
+	if got := api.last(t); !strings.Contains(got.text, "Calor · laranja") {
+		t.Errorf("/avisos should include extra alerts when on: %q", got.text)
+	}
+
+	api.reset()
+	text(b, "private", "/listar")
+	if got := api.last(t); !strings.Contains(got.text, "Alertas extra: <b>ligados</b>") || got.buttons()["ext:off"] == "" {
+		t.Errorf("/listar: %q %v", got.text, got.buttons())
+	}
+	press(b, "ext:off")
+	if on, _ := st.Extra(ctx, chat); on {
+		t.Error("ext:off didn't save")
+	}
+}
+
+func TestExtraWhenTurnedOff(t *testing.T) {
+	b, api, _ := newBot(t)
+	b.alerts = nil
+	text(b, "private", "/start beja")
+	for _, m := range api.out {
+		if strings.Contains(m.text, "/extra") {
+			t.Errorf("mentions /extra although it's off: %q", m.text)
+		}
+	}
+	text(b, "private", "/extra")
+	if got := api.last(t); !strings.Contains(got.text, "não estão disponíveis") {
+		t.Errorf("/extra when off: %q", got.text)
+	}
+	press(b, "ext:on")
+	if got := api.last(t); !strings.Contains(got.text, "não estão disponíveis") {
+		t.Errorf("ext:on when off: %q", got.text)
+	}
+}

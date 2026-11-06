@@ -1,0 +1,14 @@
+[
+  {"idAreaAviso": "LSB", "awarenessTypeName": "Precipitação", "awarenessLevelID": "yellow", "startTime": "now-1h", "endTime": "now+5h", "text": "Períodos de chuva ou aguaceiros, por vezes fortes e acompanhados de trovoada."},
+  {"idAreaAviso": "LSB", "awarenessTypeName": "Vento", "awarenessLevelID": "yellow", "startTime": "now+2h", "endTime": "now+10h", "text": "Vento por vezes forte do quadrante sul, com rajadas até 80 km/h."},
+  {"idAreaAviso": "PTO", "awarenessTypeName": "Agitação Marítima", "awarenessLevelID": "orange", "startTime": "now-3h", "endTime": "now+9h", "text": "Ondas de noroeste com 5 a 6 metros."},
+  {"idAreaAviso": "VCT", "awarenessTypeName": "Agitação Marítima", "awarenessLevelID": "orange", "startTime": "now-3h", "endTime": "now+9h", "text": "Ondas de noroeste com 5 a 6 metros."},
+  {"idAreaAviso": "BRG", "awarenessTypeName": "Precipitação", "awarenessLevelID": "yellow", "startTime": "now", "endTime": "now+6h", "text": "Precipitação por vezes forte."},
+  {"idAreaAviso": "GDA", "awarenessTypeName": "Neve", "awarenessLevelID": "yellow", "startTime": "now+20h", "endTime": "now+30h", "text": "Queda de neve acima de 1200 metros, com acumulação de 5 cm."},
+  {"idAreaAviso": "FAR", "awarenessTypeName": "Trovoada", "awarenessLevelID": "yellow", "startTime": "now+30h", "endTime": "now+36h", "text": "Aguaceiros fortes acompanhados de trovoada."},
+  {"idAreaAviso": "MRM", "awarenessTypeName": "Vento", "awarenessLevelID": "red", "startTime": "now-2h", "endTime": "now+4h", "text": "Rajadas até 130 km/h."},
+  {"idAreaAviso": "MCN", "awarenessTypeName": "Precipitação", "awarenessLevelID": "orange", "startTime": "now-2h", "endTime": "now+4h", "text": "Precipitação por vezes forte, persistente e acompanhada de trovoada."},
+  {"idAreaAviso": "AOR", "awarenessTypeName": "Precipitação", "awarenessLevelID": "yellow", "startTime": "now+1h", "endTime": "now+8h", "text": "Precipitação, por vezes FORTE."},
+  {"idAreaAviso": "EVR", "awarenessTypeName": "Tempo Quente", "awarenessLevelID": "green", "startTime": "now-1h", "endTime": "now+48h", "text": ""},
+  {"idAreaAviso": "BJA", "awarenessTypeName": "Nevoeiro", "awarenessLevelID": "yellow", "startTime": "now-10h", "endTime": "now-2h", "text": "Nevoeiro persistente (já terminou: não deve aparecer)."}
+]

@@ -1,0 +1,25 @@
+services:
+  alertas:
+    image: ghcr.io/rodolfonuneslopes/alertas:latest
+    # Uncomment to build from source instead of pulling the published image:
+    # build: .
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    environment:
+      LISTEN_ADDR: :8888
+      IPMA_BASE_URL: https://api.ipma.pt
+      POLL_INTERVAL: 5m
+      PUBLIC_URL: http://localhost:8888
+      # Telegram subscriptions (optional): token from @BotFather.
+      # TELEGRAM_BOT_TOKEN: "123456:ABC..."
+      # Mock mode (no network calls; the image doesn't ship testdata, so
+      # mount your own file):
+      # IPMA_MOCK: "true"
+      # IPMA_MOCK_FILE: /mock.json
+    volumes:
+      - alertas-data:/data   # SQLite database with the subscriptions
+      # - ./testdata/mock.json:/mock.json:ro
+
+volumes:
+  alertas-data:

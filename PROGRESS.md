@@ -1,0 +1,256 @@
+# PROGRESS.md — alertas
+
+_Last updated: 2026-11-06_
+
+## Current state
+
+Phases 1, 2, 3 and 3b (extra alerts) are done; deployment (Phase 4) is next. The server polls the IPMA warnings feed every 5 minutes, keeps
+the latest non-green, not-yet-ended warnings in memory and serves them at
+`/api/warnings`. The SPA lists them grouped by level (Vermelho → Laranja →
+Amarelo), with an area filter and a period selector (Agora / Próximas 24h /
+3 dias). Beside the list (above it on mobile) an SVG map colours each
+district / island group by the highest level in the selected period; clicking
+a shape filters the list. With `TELEGRAM_BOT_TOKEN` set, a Telegram bot takes subscriptions per
+concelho (deep link from the site, name search, or menus), and the notifier
+messages subscribers about new/escalated warnings after each poll.
+**Extra alerts** (the owner's own thresholds, "não são avisos do IPMA"):
+every 3h the forecast poller sweeps IPMA's hourly forecast for all 308
+concelhos (299 forecast points, 1 req/s, conditional requests) and computes
+heat / cold / low-humidity alerts per concelho and day. They appear in their
+own section of the site (`/api/alerts`) and, for chats that turn on `/extra`,
+in Telegram.
+Mock mode reads `testdata/mock.json` on every poll. The Docker image
+builds and runs. Nothing is committed yet.
+
+## Plan
+
+1. ~~Warnings list (parity with fogos)~~ ✅
+2. ~~**Map**~~ ✅: an offline-generated SVG of the 18 districts plus Madeira/Azores
+   insets (`<path id="LSB">`), coloured by `maxLevelByArea` (already in
+   `logic.js`). The Madeira island is drawn once, coloured with the highest
+   of MCN/MCS/MRM. Clicking an area filters the list.
+3. ~~**Telegram subscriptions per concelho**~~ ✅:
+   - a static concelho → area table (308 concelhos, from DGT CAOP/INE; Madeira
+     concelhos map to their coast area + MRM);
+   - SQLite (`modernc.org/sqlite`) for subscribers, subscriptions and
+     warning_state;
+   - pure diff logic (new / escalation; seed without notifying on first run);
+   - a notifier (one batched message per chat per poll, 429/403 handling);
+   - a bot over raw Bot API long polling (`/start <concelho>`, `/subscrever`,
+     `/listar`, `/remover`, `/avisos`, `/parar`, `/ajuda`);
+   - a "Receber alertas no Telegram" deep-link button on the site.
+3b. ~~**Extra (custom) alerts**~~ ✅: the owner's own thresholds on IPMA's
+   hourly forecast, per concelho, on the site and in Telegram (`/extra`).
+   See "Extra alerts" below.
+4. **Deploy**: homelab-k3s `apps/base/alertas` + `apps/staging/alertas`
+   (cloudflared, SOPS secret for the bot token, a PVC at `/data`,
+   `replicas: 1`, `strategy: Recreate`), domain `alertas.nuneslopes.org`.
+
+## Extra alerts (built 2026-11-06)
+
+- **Thresholds (owner only):** calor ≥35/38/40 °C, frio ≤7/4/0 °C,
+  humidade ≤40/30/20 % (yellow/orange/red), on **hourly** values (`tMed`,
+  `hR`). Defaults in `forecast.DefaultRules`; `RULES_FILE` (JSON) overrides
+  them, e.g. from a ConfigMap. Frio was 10/5/0 at first; lowered to 7/4/0
+  the same day because ≤10 °C fires on most winter nights.
+- **Data:** `GET api.ipma.pt/public-data/forecast/aggregate/{globalIdLocal}.json`
+  (UNDOCUMENTED, outside `open-data`). 105 rows: hourly (idPeriodo 1, ~71 h),
+  3-hourly (3) and daily (24). Only hourly rows are used (daily tMin/tMax
+  equal the hourly min/max on the same days, checked 2026-11-06). Strings
+  for numbers; -99 = missing. `dataPrev` has no offset: same unverified UTC
+  assumption as the warnings (`ipma.FeedLocation`).
+- **Locations:** `internal/forecast/locations_data.go`, generated once from
+  `public-data/forecast/locations.json` (scratchpad `scripts/mkloc.py`):
+  name match first, never a mountain (MRM) station or the Selvagens. 10
+  island concelhos without a point use the nearest one on the same island
+  (Ribeira Brava → Lugar de Baixo; Lagoa/Ribeira Grande/Vila Franca →
+  Ponta Delgada; Povoação → Nordeste; Praia da Vitória → Lajes; Calheta
+  (São Jorge) → Velas; Lajes do Pico/São Roque → Madalena; Lajes das Flores
+  → Santa Cruz das Flores). 308 concelhos → 299 points.
+- **Fetching:** a sweep every `FORECAST_INTERVAL` (3h, min 1h; `off`
+  disables) at 1 req/s with ETag/Last-Modified (304 reuses the cached
+  points). A failed point keeps its last forecast; 5 failures in a row abort
+  the sweep (backoff 1 min, doubling). Notifications and the site update at
+  the end of each sweep, so the site shows "a ler as previsões" for ~5 min
+  after a start.
+- **Alert identity:** concelho | measure | local day. Level = highest
+  reached in hours not yet over; value = most extreme; start/end = first and
+  last hour at yellow or above. State keeps the **highest level ever sent**
+  until the day ends, so wobbles (orange → yellow → orange) stay quiet.
+- **Telegram:** opt-in per chat (`subscribers.extra`, migration 2), via
+  `/extra`, a button in `/listar`, and a hint on subscribe. Uses each
+  subscription's min level. Turning it on shows current extra alerts;
+  `/avisos` includes them when on. Every message header carries the
+  disclaimer.
+- **Site:** a separate "Alertas extra" section under the official list,
+  dashed borders, with the thresholds and a concelho search box. Alerts are
+  listed only for the chosen concelho (remembered in localStorage as
+  `extraConcelho`), never for the whole country; the area menu doesn't
+  affect them. Follows the period selector. The map stays IPMA-only.
+
+## Confirmed API contract
+
+- Endpoint: `GET https://api.ipma.pt/open-data/forecast/warnings/warnings_www.json`
+  (confirmed 2026-11-06, public, no auth). Sample saved at
+  `testdata/warnings_www.json`.
+- The response is a bare JSON array of
+  `{idAreaAviso, awarenessTypeName, awarenessLevelID, startTime, endTime, text}`.
+- `awarenessLevelID`: green | yellow | orange | red. Every area × type has a
+  green placeholder with empty text, which we filter out.
+- There are 25 areas (18 districts + MCN/MCS/MRM/MPS + AOC/ACE/AOR) and 8 types.
+- The feed includes future windows (about 3 days ahead).
+- **Timezone of startTime/endTime: UNVERIFIED.** The strings have no offset;
+  we assume UTC (`ipma.FeedLocation`) because IPMA's forecast pages say they use
+  UTC. In winter Lisbon = UTC, so this can't be told apart until summer time.
+  Check a warning against ipma.pt between April and October (mainland is
+  UTC+1 then), or now with an Azores warning (UTC-1).
+- Area names: `api.ipma.pt/open-data/distrits-islands.json` has `idAreaAviso`
+  for most areas. MCN and MRM aren't in it and are named after IPMA's site.
+
+## Decisions log
+
+- 2026-11-06: **Telegram bot** is the only notification channel (user's
+  choice over email/web push). Subscriptions are **per concelho** (user's
+  requirement), mapped to IPMA areas, because IPMA issues nothing finer.
+- 2026-11-06: a background poller + in-memory snapshot instead of fogos's
+  request-driven cache + singleflight. One IPMA call per interval, whatever the
+  traffic, and the notifier will need the poller anyway.
+- 2026-11-06: Pico CSS **blue** theme (there's no `pico.azure.min.css` file;
+  azure is the default theme), vendored like fogos's red.
+- 2026-11-06: `index.html` is served `no-cache` and other assets `immutable`.
+  fogos serves index.html immutable too, which means returning visitors can
+  keep an old index.html (and old `?v=` links) for up to a year.
+- 2026-11-06: weekday names in `formatWindow` are a fixed table, because the
+  pt-PT short weekday differs between ICU builds (Node gives "sexta", browsers
+  "sex.").
+- 2026-11-06: the period buttons' selected state is styled from `aria-pressed`;
+  Pico's `.outline` didn't apply inside `[role=group]` at desktop width.
+- 2026-11-06: map source is **Natural Earth admin-1 10m** (public domain,
+  v5.1.2), not DGT CAOP: it already has the 18 districts + Azores + Madeira at
+  ~4,500 points, so no simplification (and no shared-border gaps) is needed.
+  The Azores are split into IPMA's groups by longitude (< -30 Ocidental,
+  > -26 Oriental). The Selvagens are dropped.
+- 2026-11-06: Madeira island is one map shape for MCN+MCS+MRM (no boundary
+  data exists for those zones); the filter offers "Ilha da Madeira (todas as
+  zonas)" for it. The area filter value is a space-separated list of codes.
+- 2026-11-06: the map border colour is its own variable (`--map-border`),
+  resolved on `:root`: Pico redefines `--pico-background-color` on every
+  `[role=button]`, which turned the borders blue.
+- 2026-11-06: concelho list from GeoAPI.pt (`/distritos/municipios`, built on
+  DGT CAOP): 308 rows, INE codes, district or island. The INE prefix decides
+  the area (01–18 districts, 31 Madeira, 32 Porto Santo, 41–49 Azores
+  islands). Names fixed: "-a-velha" style casing, "Das/Dos", "Lagoa
+  (açores)" → Lagoa, "Calheta de São Jorge" → Calheta. Shared names (Calheta,
+  Lagoa) get the island/district in id and label.
+- 2026-11-06: Madeira concelhos map to their coast(s) + MRM. Machico gets
+  both coasts (Porto da Cruz is on the north coast).
+- 2026-11-06: **Go 1.26** (user's decision), so `modernc.org/sqlite` can be
+  kept current (v1.61.1 needs Go 1.26). fogos stays on 1.25 for now. Docker
+  build image: `golang:1.26-alpine`.
+- 2026-11-06: warning identity = area | type | start time. Notify on new keys
+  and on level increases only. State is saved after sending
+  (at-least-once). Entries are kept until the warning's end time, even if
+  IPMA drops it early.
+- 2026-11-06: no special "silent first run" (removed at the user's request).
+  A brand-new DB has no subscribers, so nothing is sent anyway, and someone
+  who subscribed before the first successful poll still gets notified.
+- 2026-11-06: one Telegram message per chat per poll (all new warnings
+  together), split at ~3800 chars. Paced at 25 msg/s, 429 → wait
+  retry_after, 403/"chat not found" → delete the chat.
+- 2026-11-06: new subscriptions default to Amarelo+, with buttons to change.
+  Plain text = concelho search in private chats only (not groups).
+- 2026-11-06: the mock's relative times resolve against server start, not
+  each poll; otherwise every poll looked like new warnings.
+- 2026-11-06: extra alerts on **Telegram + website** (the owner switched back
+  from Telegram-only after weighing the IPMA load: ~2,400 small requests a
+  day, mostly 304s, is negligible). Thresholds 35/38/40 °C, 10/5/0 °C,
+  40/30/20 %. Hourly data only, 3 days. Requests go at 1/s in a ~5-min
+  sweep (not spread over 3h) so each sweep notifies once.
+- 2026-11-06: the CI workflow runs `make test` before publishing the image
+  (fogos publishes without testing).
+- 2026-11-06: frio thresholds lowered from 10/5/0 to **7/4/0 °C** (owner's
+  decision): 10 °C would alert almost every winter night.
+- 2026-11-06: the map shows only the mainland by default; the Açores and
+  Madeira insets appear only when one of their areas is selected (owner's
+  request, for small screens). Done client-side so `map.svg` (and `mkmap`)
+  stay as they are; the map hint tells users the islands are in the menu.
+- 2026-11-06: the site lists extra alerts only for one concelho the visitor
+  picks (owner's request); the country-wide list was too long to be useful.
+  Replaces the area-based filter (`filterAlertsByArea` removed). Alternatives
+  turned down: show them only with a district selected, or drop them from
+  the site.
+
+## Done
+
+- [x] Extra alerts on the site only for a chosen concelho (search box in the section, shared `<datalist>` with the subscribe card), 27 JS tests
+- [x] Map shows one frame at a time: the mainland by default, the Açores or Madeira inset only when an area there is selected (dropdown, `?area=` link or click). Done in `app.js` (viewBox from each frame's `getBBox`); `map.svg` unchanged
+
+- [x] Phase 3b: extra alerts. `internal/forecast` (rules, Evaluate, Diff, ETag client, sweeping poller, mock), store migration 2, notifier `ProcessAlerts` (shares a send lock with warnings), bot `/extra`, `/api/alerts`, site section
+- [x] Tests: forecast (rules, decode, evaluate incl. Azores days, diff, 304s, sweep failure/abort, mock), store (extra, alert state, v1→v2 upgrade), notify, bot flows, handler, 6 new JS tests (26 total)
+- [x] E2E (scratchpad `scripts/e2e-extra.sh`, fake Bot API + mock): opt-in shows current alerts with disclaimer, restart repeats nothing, token never logged
+
+- [x] Phase 3: concelho table (308, from GeoAPI.pt/CAOP, names fixed), SQLite store, Diff, notifier, bot, site card, `?area=` links
+- [x] Tests for all of it (store on temp DBs, bot + notifier with fake Telegram APIs), all passing with `-race`
+- [x] End-to-end run against a fake Bot API (14/14 checks: deep link, level buttons, new + escalated notifications, no duplicates after restart, /parar)
+
+- [x] Phase 2: `tools/mkmap` (Natural Earth → `web/map.svg`, 53 KB, 23 shapes), map colouring, click/keyboard filter, legend, `make map`
+- [x] Map test: every IPMA area on exactly one shape, no unknown areas
+
+- [x] Repo scaffold, Makefile (`run`, `run-mock`, `build`, `test`), `.env.example`
+- [x] `internal/ipma`: client, feed decoder (bad rows skipped), 25 areas, mock with relative times
+- [x] `internal/warnings`: poller with backoff, atomic snapshot, `Relevant` filter
+- [x] `internal/handler`: `/api/warnings`, `/api/areas`, `/healthz`, static SPA, security headers
+- [x] SPA list: level groups, area filter, period selector, Azores local time, saved preferences
+- [x] Tests: Go (client, mock, poller, handlers) + Node (18 logic tests)
+- [x] Dockerfile (distroless, 15.6 MB), GHCR workflow, LICENSE
+
+## Next up
+
+0. Watch the first real sweeps: log line "forecast: N extra alerts from 299
+   locations", and how many 304s IPMA gives (ETag behaviour unverified: the
+   file's Last-Modified changed between two fetches with identical content).
+
+1. Try the bot for real: create a bot with @BotFather, run
+   `TELEGRAM_BOT_TOKEN=… make run-mock`, subscribe, edit testdata/mock.json.
+2. Phase 4: homelab-k3s manifests (`apps/base/alertas`, `apps/staging/alertas`):
+   1 replica, `strategy: Recreate`, PVC at /data, SOPS secret with the token,
+   `PUBLIC_URL=https://alertas.nuneslopes.org`, cloudflared tunnel.
+3. Optional: nightly SQLite backup; "aviso terminou" messages; quiet hours.
+
+## Session log
+
+### 2026-11-06
+- Did: analysed fogos and wrote the plan; built Phase 1 end to end; verified
+  with the mock and the live feed (36 warnings: 28 yellow, 8 orange), headless
+  Chrome screenshots (desktop + mobile), and a Docker build + run.
+- Phase 2 (same day): map generated and wired up; verified with screenshots
+  and a CDP click test (click filters, second click clears, Enter works,
+  Madeira selects all three zones).
+- Phase 3 (same day): concelhos, store, diff, notifier, bot, site card.
+  Verified with unit tests, an end-to-end script against a fake Bot API
+  (scratchpad `faketg.mjs`), a CDP test of the site card, and the Docker image
+  in bot mode against the live IPMA feed.
+- Gotchas: `pkill -f <pattern>` / `pgrep -f` also match the shell running the
+  command; use `pgrep -x <name>`. Local `docker build` fails with the default config
+  (`docker-credential-secretservice` missing); `DOCKER_CONFIG=<empty dir>`
+  works around it.
+- Extra alerts (same day): forecast endpoint probed (hourly rows match the
+  daily min/max), concelho → forecast point table generated, `internal/forecast`
+  built, wired into store/notify/bot/site. Verified with unit tests (-race),
+  26 JS tests, screenshots (desktop + mobile filtered to Beja) and an E2E run
+  against the fake Bot API. Dead-end: the fake API logs only the method for
+  setMyCommands, so the menu's contents aren't checked end-to-end (the
+  Commands map is).
+- Frio thresholds changed to 7/4/0 °C (`forecast.DefaultRules`, tests,
+  README, .env.example).
+- Map view (same day): small screens showed the mainland at ~a third of the
+  map's width. Now only the selected area's frame is shown (mainland by
+  default), height capped at 70vh. Verified with headless screenshots
+  (375x800, 1366x800) and a CDP script (dropdown, clicks, clearing the filter
+  returns to the mainland; no console errors).
+- Extra alerts per concelho (same day): the section now needs a concelho
+  before it lists anything. Verified with a CDP script (prompt on first
+  visit, partial names show nothing, case/space-insensitive match, period
+  buttons, remembered after reload, area menu has no effect, clearing
+  resets) and the subscribe card against a local fake Bot API (308 names in
+  the shared list, deep link and hint still right). No console errors.

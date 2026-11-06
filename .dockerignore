@@ -1,0 +1,7 @@
+.git
+.env
+test
+testdata
+*.md
+*.db
+/alertas

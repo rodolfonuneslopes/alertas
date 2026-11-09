@@ -12,15 +12,14 @@ import (
 // Point is one hourly forecast value. NaN marks a missing value.
 type Point struct {
 	Time     time.Time // start of the hour
-	Temp     float64   // °C
-	Humidity float64   // %
+	Humidity float64   // relative humidity, %
 }
 
 func (p Point) value(m Measure) float64 {
 	if m == Dry {
 		return p.Humidity
 	}
-	return p.Temp
+	return math.NaN() // unknown measure: never alerts
 }
 
 // Alert is one concelho reaching a rule's level on one (local) day.

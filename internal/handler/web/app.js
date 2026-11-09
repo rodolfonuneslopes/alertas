@@ -6,9 +6,8 @@
 import {
   filterByWindow, filterByArea, parseAreaIds, groupByLevel, maxLevelByArea,
   levelForAreas, typeIcon, formatWindow, TIME_ZONE, LEVELS, esc,
-  MEASURES, thresholdsText, filterAlertsByConcelho, concelhoKey, groupAlerts, formatDay,
-  formatHours, formatNumber,
-} from './logic.js?v=5';
+  concelhoKey, alertsAsWarnings,
+} from './logic.js?v=6';
 
 const MAP_URL = 'map.svg?v=3';
 
@@ -22,22 +21,17 @@ const subscribeEl = document.getElementById('subscribe');
 const concelhoEl = document.getElementById('concelho');
 const subscribeLinkEl = document.getElementById('subscribe-link');
 const subscribeHintEl = document.getElementById('subscribe-hint');
-const extraEl = document.getElementById('extra');
-const extraRulesEl = document.getElementById('extra-rules');
-const extraStatusEl = document.getElementById('extra-status');
-const extraListEl = document.getElementById('extra-list');
-const extraConcelhoEl = document.getElementById('extra-concelho');
 
 const REFRESH_INTERVAL = 60_000;
 
 let snapshot = { fetchedAt: null, warnings: [] };
-// Extra alerts: null until loaded; 'off' when the server has them disabled;
-// 'pending' before the server's first forecast sweep.
+// The site's own alerts (/api/alerts): null until loaded; 'off' when the
+// server has them disabled; 'pending' before its first forecast sweep. Once
+// loaded they are listed and mapped together with IPMA's warnings.
 let extra = null;
 let concelhoById = new Map();
 let concelhoByKey = new Map(); // concelhoKey(label) → concelho
-// Extra alerts are shown for this one concelho only ('' = none chosen).
-let extraConcelhoId = loadPref('extraConcelho', '');
+let areaNames = {}; // area id → name, from /api/areas
 let selectedWindow = loadPref('window', 'now');
 let refreshTimer = null;
 let mapShapes = [];
@@ -46,8 +40,8 @@ let mapShapes = [];
 // the 60s re-render doesn't undo their choice.
 const groupOpen = new Map();
 
-// /api/concelhos is used by both the subscribe card and the extra alerts,
-// which share one <datalist> of names.
+// /api/concelhos feeds the subscribe card's <datalist> of names and tells
+// which district each of the site's own alerts belongs to.
 let concelhosPromise = null;
 function loadConcelhos() {
   concelhosPromise ??= fetchJSON('/api/concelhos').then(list => {
@@ -85,6 +79,7 @@ function addOption(parent, value, label) {
 async function loadAreas() {
   const areas = await fetchJSON('/api/areas');
   for (const a of areas) addOption(areaEl, a.id, a.name);
+  areaNames = Object.fromEntries(areas.map(a => [a.id, a.name]));
   // A link like /?area=LSB (sent in Telegram notifications) wins over the
   // remembered filter. Codes no longer listed (old Madeira/Azores links or
   // saved choices) fall back to the whole mainland in setArea.
@@ -182,8 +177,14 @@ function emptyMessage(now) {
   const base = selectedWindow === 'now' ? `Sem avisos em vigor${area}.` : `Sem avisos${area} neste período.`;
   if (selectedWindow !== 'now') return base;
   // "Nothing now" can hide warnings starting in an hour: say so.
-  const upcoming = filterByWindow(filterByArea(snapshot.warnings, areaEl.value), 'all', now).length;
+  const upcoming = filterByWindow(filterByArea(allWarnings(), areaEl.value), 'all', now).length;
   return upcoming ? `${base} Há ${upcoming} ${upcoming === 1 ? 'aviso' : 'avisos'} nos próximos dias.` : base;
+}
+
+// IPMA's warnings plus the site's own alerts, in the same shape.
+function allWarnings() {
+  if (extra === null || typeof extra !== 'object') return snapshot.warnings;
+  return [...snapshot.warnings, ...alertsAsWarnings(extra.alerts, extra.rules, concelhoById, areaNames)];
 }
 
 function render() {
@@ -193,10 +194,8 @@ function render() {
 
   // The map always shows every district for the selected period; the area
   // filter only narrows the list (and highlights the shape).
-  const windowed = filterByWindow(snapshot.warnings, selectedWindow, now);
+  const windowed = filterByWindow(allWarnings(), selectedWindow, now);
   renderMap(windowed);
-
-  renderExtra(now);
 
   const visible = filterByArea(windowed, areaEl.value);
   statusEl.hidden = true;
@@ -244,76 +243,6 @@ function render() {
   }
 }
 
-function renderExtra(now) {
-  if (extra === null || extra === 'off') { extraEl.hidden = true; return; }
-  extraEl.hidden = false;
-  extraListEl.innerHTML = '';
-  extraStatusEl.hidden = true;
-  if (extra === 'pending') {
-    extraStatusEl.textContent = 'A ler as previsões do IPMA para todos os concelhos (demora uns minutos depois de o servidor arrancar)…';
-    extraStatusEl.hidden = false;
-    return;
-  }
-
-  extraRulesEl.innerHTML = extra.rules.map(r =>
-    `<li>${MEASURES[r.measure]?.icon ?? ''} ${esc(r.name)}: ${esc(thresholdsText(r))}</li>`).join('') +
-    '<li class="extra-legend">amarelo / laranja / vermelho</li>';
-
-  // Only for a chosen concelho: the whole country's list was too long to be
-  // useful (cold nights alone can cover most of it).
-  const concelho = concelhoById.get(extraConcelhoId);
-  if (!concelho) {
-    extraStatusEl.textContent = 'Escolha um concelho para ver os alertas extra.';
-    extraStatusEl.hidden = false;
-    return;
-  }
-  const windowed = filterByWindow(extra.alerts, selectedWindow, now);
-  const visible = filterAlertsByConcelho(windowed, concelho.id);
-  if (visible.length === 0) {
-    extraStatusEl.textContent = selectedWindow === 'now'
-      ? `Sem alertas extra em ${concelho.label} neste momento.`
-      : `Sem alertas extra em ${concelho.label} neste período.`;
-    extraStatusEl.hidden = false;
-    return;
-  }
-
-  const ruleFor = Object.fromEntries(extra.rules.map(r => [r.measure, r]));
-  for (const group of groupAlerts(visible, extra.rules, concelhoById)) {
-    const key = `extra-${group.level}`;
-    const details = document.createElement('details');
-    details.className = `level-group level-${group.level}`;
-    details.open = groupOpen.get(key) ?? true;
-    details.addEventListener('toggle', () => groupOpen.set(key, details.open));
-    details.innerHTML = `
-      <summary>
-        <span class="level-badge level-${group.level}">${esc(group.label)}</span>
-        <span class="level-count">${group.count} ${group.count === 1 ? 'alerta' : 'alertas'}</span>
-      </summary>
-      <div class="level-warnings"></div>
-    `;
-    const list = details.querySelector('.level-warnings');
-    for (const card of group.cards) {
-      const rule = ruleFor[card.measure] ?? { name: card.measure, unit: '' };
-      const places = card.alerts.map(a => {
-        const c = concelhoById.get(a.concelho);
-        return `<li><strong>${esc(c?.label ?? a.concelho)}</strong> ${esc(formatNumber(a.value))} ${esc(rule.unit)}` +
-          ` <span class="hours">${esc(formatHours(a.start, a.end))}</span></li>`;
-      }).join('');
-      const article = document.createElement('article');
-      article.className = `level-${group.level}`;
-      article.innerHTML = `
-        <header>
-          <h3><span aria-hidden="true">${MEASURES[card.measure]?.icon ?? '⚠️'}</span> ${esc(rule.name)} · ${esc(formatDay(card.day))}</h3>
-        </header>
-        <p class="meta">${rule.below ? 'Mínimo' : 'Máximo'} previsto · horas em alerta</p>
-        <ul class="extra-places">${places}</ul>
-      `;
-      list.appendChild(article);
-    }
-    extraListEl.appendChild(details);
-  }
-}
-
 function showLoading() {
   statusEl.setAttribute('aria-busy', 'true');
   statusEl.textContent = 'A carregar...';
@@ -327,7 +256,7 @@ function showError(msg) {
   statusEl.hidden = false;
 }
 
-// Extra alerts are optional: any failure just leaves the section as it was.
+// The site's own alerts are optional: any failure keeps the last ones.
 async function refreshExtra() {
   if (extra === 'off') return;
   try {
@@ -336,12 +265,8 @@ async function refreshExtra() {
     if (res.status === 503) { extra ??= 'pending'; return; }
     if (!res.ok) throw new Error(`/api/alerts: ${res.status}`);
     const data = await res.json();
-    await loadConcelhos();
+    await loadConcelhos(); // to place each concelho in its district
     extra = data;
-    // Show the remembered concelho once its name is known.
-    if (!extraConcelhoEl.value && extraConcelhoId) {
-      extraConcelhoEl.value = concelhoById.get(extraConcelhoId)?.label ?? '';
-    }
   } catch (err) {
     console.error(err);
   }
@@ -387,12 +312,6 @@ async function init() {
   areaEl.addEventListener('change', () => {
     setArea(areaEl.value);
     render();
-  });
-  // Typing a partial name clears the choice until it matches a concelho.
-  extraConcelhoEl.addEventListener('input', () => {
-    extraConcelhoId = concelhoByKey.get(concelhoKey(extraConcelhoEl.value))?.id ?? '';
-    savePref('extraConcelho', extraConcelhoId);
-    renderExtra(new Date());
   });
   // Areas and map are independent of each other and of the warnings: a
   // failure in one shouldn't block the rest.

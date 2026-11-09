@@ -51,7 +51,7 @@ cmd/server/          entrypoint: env parsing, poller + HTTP server, graceful shu
 internal/ipma/       IPMA client, mock, warning areas
 internal/ipma/       (also) the 278 mainland concelhos → warning areas table
 internal/warnings/   background poller + snapshot, Diff (new/escalated events)
-internal/forecast/   extra alerts: rules, hourly forecast client (ETag), sweeping poller, Diff
+internal/forecast/   extra alerts (low humidity): rules, hourly forecast client (ETag), sweeping poller, Diff
 internal/store/      SQLite: subscriptions, notified-warning state, meta
 internal/telegram/   minimal Bot API client (token redacted from errors)
 internal/notify/     events × subscriptions → messages, paced sending
@@ -67,8 +67,14 @@ test/frontend/       node --test suites for logic.js
 - All IPMA traffic goes through the pollers: warnings (default every 5 min,
   minimum 1 min) and forecasts (one sweep of 278 files at 1 req/s every
   3h, minimum 1h, conditional requests). Page views never cause upstream calls.
-- Extra alerts are the owner's thresholds, not IPMA's: every place that shows
-  them must say "não são avisos do IPMA".
+- Extra alerts are the owner's thresholds on IPMA's forecast, and cover
+  **low humidity only**: IPMA has no warning for it. Don't add heat or cold
+  extra alerts: IPMA's Tempo Quente / Tempo Frio warnings cover those, with
+  per-district thresholds the owner's would contradict.
+- On the website, extra alerts are listed and mapped together with IPMA's
+  warnings, with no "not IPMA" label: the footer credits IPMA as the data
+  source. Telegram `/extra` messages keep their "não são avisos do IPMA"
+  note, since a chat has no footer.
 - Send the identifiable User-Agent. Back off on errors, never retry-storm.
 - Unit tests never touch the network: use `testdata/` and `httptest`.
 

@@ -22,7 +22,7 @@ upstream API on the browser's behalf.
 - **Map**: the 18 mainland districts, coloured by the highest warning level in the selected period. Click (or Tab + Enter) a district to filter the list; click it again to clear.
 - **Area filter**: the 18 districts. Times are shown in Lisbon time.
 - **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when IPMA issues or escalates a warning for that area. See [Telegram subscriptions](#telegram-subscriptions).
-- **Extra alerts** (not IPMA's): the site's own thresholds for heat, cold and low humidity, applied to IPMA's hourly forecast for every concelho. Shown in their own, clearly labelled section and, on request, in Telegram. See [Extra alerts](#extra-alerts).
+- **Low-humidity alerts**: the site's own thresholds, applied to IPMA's hourly forecast for every concelho (IPMA has no humidity warning). Listed and mapped together with IPMA's warnings, one card per district and day, and, on request, sent in Telegram. See [Extra alerts](#extra-alerts).
 - **Good API citizenship**: a background poller fetches the feed every 5 minutes, whatever the traffic. Page views never reach IPMA.
 - **Mock mode**: `IPMA_MOCK=true` serves `testdata/mock.json`, re-read on every poll and with relative times (`"now+3h"`).
 - **Hardened by default**: CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS, and server timeouts.
@@ -50,18 +50,18 @@ To enable it, create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`)
 
 ## Extra alerts
 
-Besides IPMA's warnings, the site computes its **own alerts** from IPMA's hourly forecast for each concelho (about 3 days ahead). They are always labelled "não são avisos do IPMA". On the site they are listed per concelho: the visitor picks one in the section's search box (remembered on the next visit), and nothing is listed until then.
+Besides IPMA's warnings, the site computes its **own alerts** for low relative humidity from IPMA's hourly forecast for each concelho (about 3 days ahead). IPMA issues no humidity warnings. Heat and cold are deliberately not covered: IPMA's Tempo Quente and Tempo Frio warnings handle them, with per-district thresholds and 48-hour persistence.
 
 | Measure | Yellow | Orange | Red |
 |---|---|---|---|
-| Calor (hourly temperature) | ≥ 35 °C | ≥ 38 °C | ≥ 40 °C |
-| Frio (hourly temperature) | ≤ 7 °C | ≤ 4 °C | ≤ 0 °C |
 | Humidade baixa (relative humidity) | ≤ 40 % | ≤ 30 % | ≤ 20 % |
+
+- **On the site** they appear in the same list and map as IPMA's warnings. Like IPMA's warnings, they are shown per district: one "Humidade baixa" card per district and day, at the highest level among its concelhos, naming each concelho with its lowest forecast value. The footer credits IPMA as the data source.
 
 - **One alert per concelho, measure and local day**, at the highest level reached in hours that haven't passed yet, with the most extreme value and the hours involved.
 - **Data:** `api.ipma.pt/public-data/forecast/aggregate/<location>.json`, the file ipma.pt's own pages use. It is **undocumented**: if it changes, the extra alerts stop and IPMA warnings carry on. Each concelho uses its seat's forecast point (`internal/forecast/locations_data.go`).
 - **Load on IPMA:** one sweep every `FORECAST_INTERVAL` (3h): 278 requests, one per second, with `If-None-Match` / `If-Modified-Since` so unchanged files come back as `304`. About 2,200 small requests a day. A sweep stops after 5 failures in a row and retries with backoff.
-- **Telegram:** off by default; `/extra` turns it on for the chat's concelhos, with each subscription's minimum level. A message is sent when a concelho first reaches a level on a day, and again only if the level goes up (forecast wobbles stay quiet).
+- **Telegram:** off by default; `/extra` turns it on for the chat's concelhos, with each subscription's minimum level. A message is sent when a concelho first reaches a level on a day, and again only if the level goes up (forecast wobbles stay quiet). These messages say "não são avisos do IPMA".
 - **Thresholds** live in `forecast.DefaultRules`; `RULES_FILE` overrides them without a release.
 
 ## Getting started
@@ -125,7 +125,7 @@ before the first successful poll.
 
 ### `GET /api/alerts`
 
-The extra alerts: `{"fetchedAt", "rules": [{measure, name, unit, below, yellow, orange, red}], "alerts": [{concelho, measure, level, day, start, end, value}]}`. `503` until the first forecast sweep finishes (a few minutes after start), `404` when `FORECAST_INTERVAL=off`.
+The low-humidity alerts, per concelho (the site groups them per district): `{"fetchedAt", "rules": [{measure, name, unit, below, yellow, orange, red}], "alerts": [{concelho, measure, level, day, start, end, value}]}`. `503` until the first forecast sweep finishes (a few minutes after start), `404` when `FORECAST_INTERVAL=off`.
 
 ### `GET /api/areas`
 

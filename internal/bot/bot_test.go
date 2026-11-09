@@ -394,12 +394,12 @@ func TestExtraFlow(t *testing.T) {
 	b, api, st := newBot(t)
 	now := time.Now()
 	b.alerts = &fakeAlerts{ok: true, alerts: []forecast.Alert{{
-		Concelho: "beja", Measure: forecast.Heat, Level: ipma.Orange, Value: 38.4,
+		Concelho: "beja", Measure: forecast.Dry, Level: ipma.Orange, Value: 26.4,
 		Day: now.Format(time.DateOnly), Start: now, End: now.Add(2 * time.Hour),
 	}}}
 
 	text(b, "private", "/extra")
-	if got := api.last(t); !strings.Contains(got.text, "Primeiro escolha um concelho") || !strings.Contains(got.text, "≤ 7 / 4 / 0 °C") {
+	if got := api.last(t); !strings.Contains(got.text, "Primeiro escolha um concelho") || !strings.Contains(got.text, "≤ 40 / 30 / 20 %") {
 		t.Errorf("/extra without concelhos: %q", got.text)
 	}
 
@@ -415,7 +415,7 @@ func TestExtraFlow(t *testing.T) {
 		t.Errorf("subscription confirmation should mention /extra: %q", confirm.text)
 	}
 	for _, m := range api.out {
-		if strings.Contains(m.text, "Calor ·") {
+		if strings.Contains(m.text, "Humidade baixa ·") {
 			t.Errorf("extra alert sent before opting in: %q", m.text)
 		}
 	}
@@ -434,13 +434,13 @@ func TestExtraFlow(t *testing.T) {
 	if len(api.out) != 2 || !strings.Contains(api.out[0].text, "ligados") || api.out[0].buttons()["ext:off"] == "" {
 		t.Fatalf("after ext:on: %+v", api.out)
 	}
-	if cur := api.out[1].text; !strings.Contains(cur, "Calor · laranja") || !strings.Contains(cur, "não são avisos do IPMA") {
+	if cur := api.out[1].text; !strings.Contains(cur, "Humidade baixa · laranja") || !strings.Contains(cur, "não são avisos do IPMA") {
 		t.Errorf("current extra alerts on opt-in: %q", cur)
 	}
 
 	api.reset()
 	text(b, "private", "/avisos")
-	if got := api.last(t); !strings.Contains(got.text, "Calor · laranja") {
+	if got := api.last(t); !strings.Contains(got.text, "Humidade baixa · laranja") {
 		t.Errorf("/avisos should include extra alerts when on: %q", got.text)
 	}
 

@@ -63,7 +63,7 @@ var (
 		"subscrever": "Escolher um concelho",
 		"listar":     "Ver e remover os seus concelhos",
 		"avisos":     "Avisos atuais para os seus concelhos",
-		"extra":      "Alertas extra: calor, frio e humidade baixa",
+		"extra":      "Alertas extra: humidade baixa",
 		"parar":      "Deixar de receber e apagar os seus dados",
 		"ajuda":      "Como funciona",
 	}
@@ -252,7 +252,7 @@ func (b *Bot) handleCallback(ctx context.Context, q *telegram.CallbackQuery) err
 
 func (b *Bot) helpText() string {
 	var s strings.Builder
-	s.WriteString("<b>Avisos meteorológicos do IPMA</b> no Telegram.\n\n")
+	s.WriteString("<b>Alertas Meteorológicos</b> no Telegram.\n\n")
 	s.WriteString("Escreva o nome do seu concelho (por exemplo, <i>Sintra</i>) ou use:\n")
 	for _, c := range CommandOrder {
 		fmt.Fprintf(&s, "/%s — %s\n", c, Commands[c])
@@ -260,13 +260,13 @@ func (b *Bot) helpText() string {
 	s.WriteString("\nRecebe uma mensagem quando o IPMA emite um aviso novo ou agrava um aviso, ")
 	s.WriteString("para o distrito do seu concelho (só Portugal continental).\n\n")
 	if b.alerts != nil {
-		s.WriteString("Também pode ligar /extra: alertas do próprio site para calor, frio e humidade baixa, ")
+		s.WriteString("Também pode ligar /extra: alertas do próprio site para humidade baixa, ")
 		s.WriteString("calculados com a previsão do IPMA para cada concelho (não são avisos do IPMA).\n\n")
 	}
 	s.WriteString("Privacidade: guardamos só o identificador desta conversa e os concelhos escolhidos. /parar apaga tudo.\n\n")
-	s.WriteString("Dados: IPMA. Em caso de emergência ligue 112.")
+	s.WriteString("Dados: IPMA.")
 	if b.publicURL != "" {
-		fmt.Fprintf(&s, "\n<a href=\"%s\">Mapa e lista de avisos</a>", html.EscapeString(b.publicURL))
+		fmt.Fprintf(&s, "\n<a href=\"%s\">Mapa e lista de alertas</a>", html.EscapeString(b.publicURL))
 	}
 	return s.String()
 }
@@ -326,7 +326,7 @@ func (b *Bot) subscribe(ctx context.Context, chat int64, msg int, c ipma.Concelh
 		return err
 	}
 	if b.alerts != nil && !extra {
-		text += "\n\n🌡️ Também quer alertas de calor, frio e humidade baixa para os seus concelhos? /extra"
+		text += "\n\n🏜️ Também quer alertas de humidade baixa para os seus concelhos? /extra"
 	}
 
 	var levels []telegram.InlineKeyboardButton
@@ -381,11 +381,11 @@ func (b *Bot) showList(ctx context.Context, chat int64, msg int) error {
 			return err
 		}
 		if extra {
-			s.WriteString("\n🌡️ Alertas extra: <b>ligados</b>")
+			s.WriteString("\n🏜️ Alertas extra: <b>ligados</b>")
 			rows = append(rows, row(button("🔕 Desligar alertas extra", "ext:off")))
 		} else {
-			s.WriteString("\n🌡️ Alertas extra: desligados (/extra)")
-			rows = append(rows, row(button("🌡️ Ligar alertas extra", "ext:on")))
+			s.WriteString("\n🏜️ Alertas extra: desligados (/extra)")
+			rows = append(rows, row(button("🏜️ Ligar alertas extra", "ext:on")))
 		}
 	}
 	rows = append(rows, row(button("➕ Adicionar concelho", "menu")))
@@ -416,7 +416,7 @@ func (b *Bot) showExtra(ctx context.Context, chat int64, msg int) error {
 		return b.show(ctx, chat, msg, "Os alertas extra não estão disponíveis neste momento.", nil)
 	}
 	var s strings.Builder
-	s.WriteString("🌡️ <b>Alertas extra</b>\n")
+	s.WriteString("🏜️ <b>Alertas extra</b>\n")
 	s.WriteString("Além dos avisos do IPMA, este site calcula alertas próprios com a previsão hora a hora do IPMA ")
 	s.WriteString("para cada concelho (próximos 3 dias). <i>Não são avisos do IPMA.</i>\n\n")
 	for _, r := range b.alerts.Rules() {
@@ -443,7 +443,7 @@ func (b *Bot) showExtra(ctx context.Context, chat int64, msg int) error {
 		return b.show(ctx, chat, msg, s.String(), keyboard(row(button("🔕 Desligar", "ext:off"), button("📋 Os meus concelhos", "list"))))
 	}
 	s.WriteString("Estado: <b>desligados</b>")
-	return b.show(ctx, chat, msg, s.String(), keyboard(row(button("🌡️ Ligar alertas extra", "ext:on"), button("📋 Os meus concelhos", "list"))))
+	return b.show(ctx, chat, msg, s.String(), keyboard(row(button("🏜️ Ligar alertas extra", "ext:on"), button("📋 Os meus concelhos", "list"))))
 }
 
 // sendCurrentExtra sends the extra alerts already forecast for subs (all of

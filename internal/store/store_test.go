@@ -188,8 +188,8 @@ func TestExtra(t *testing.T) {
 func TestAlertState(t *testing.T) {
 	s, _ := open(t)
 	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
-	a := forecast.Alert{Concelho: "beja", Measure: forecast.Heat, Day: "2026-07-10", Level: ipma.Orange, Expires: now.Add(11 * time.Hour)}
-	old := forecast.Alert{Concelho: "beja", Measure: forecast.Heat, Day: "2026-07-09", Level: ipma.Red, Expires: now.Add(-time.Hour)}
+	a := forecast.Alert{Concelho: "beja", Measure: forecast.Dry, Day: "2026-07-10", Level: ipma.Orange, Expires: now.Add(11 * time.Hour)}
+	old := forecast.Alert{Concelho: "beja", Measure: forecast.Dry, Day: "2026-07-09", Level: ipma.Red, Expires: now.Add(-time.Hour)}
 	must(t, s.SaveAlertState(ctx, []forecast.Alert{a, old}, now))
 	st, err := s.AlertState(ctx)
 	must(t, err)

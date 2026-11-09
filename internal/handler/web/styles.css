@@ -124,34 +124,6 @@ footer {
   stroke-width: 2;
 }
 
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.25rem 1rem;
-  margin: 0.75rem 0 0;
-  padding: 0;
-  font-size: 0.875rem;
-}
-.legend li { list-style: none; display: flex; align-items: center; gap: 0.35rem; margin: 0; }
-.swatch {
-  display: inline-block;
-  width: 0.9rem;
-  height: 0.9rem;
-  border-radius: 3px;
-  background: var(--lvl-none);
-}
-.swatch.lvl-yellow { background: var(--lvl-yellow); }
-.swatch.lvl-orange { background: var(--lvl-orange); }
-.swatch.lvl-red    { background: var(--lvl-red); }
-
-.map-hint {
-  margin: 0.5rem 0 0;
-  text-align: center;
-  color: var(--pico-muted-color);
-  font-size: 0.8rem;
-}
-
 /* Telegram subscription card */
 .subscribe { margin-bottom: 1rem; }
 .subscribe h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
@@ -223,34 +195,3 @@ footer {
 
 /* Status message (loading / no warnings) */
 #status { text-align: center; color: var(--pico-muted-color); padding: 2rem 0; }
-
-/* Extra alerts: the site's own, not IPMA's. Dashed borders set them apart
-   from the official warnings above. */
-.extra { margin-top: 2.5rem; }
-.extra h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
-.extra-note { margin-bottom: 0.5rem; font-size: 0.9rem; }
-.extra-rules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0 0 1rem;
-  padding: 0;
-  font-size: 0.875rem;
-  color: var(--pico-muted-color);
-}
-.extra-rules li { list-style: none; margin: 0; }
-.extra-rules .extra-legend { font-style: italic; }
-.extra .extra-concelho { margin-bottom: 0.5rem; }
-.extra-status { text-align: center; color: var(--pico-muted-color); padding: 1rem 0; }
-.extra .level-group { border-style: dashed; border-inline-start-style: solid; }
-
-.extra-places {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.15rem 1rem;
-  margin: 0.35rem 0 0;
-  padding: 0;
-  font-size: 0.9rem;
-}
-.extra-places li { list-style: none; margin: 0; }
-.extra-places .hours { color: var(--pico-muted-color); font-size: 0.8rem; }

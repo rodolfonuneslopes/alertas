@@ -100,7 +100,6 @@ func (c *HTTPClient) Forecast(ctx context.Context, locationID int) ([]Point, err
 type rawPoint struct {
 	Period   int     `json:"idPeriodo"`
 	Time     string  `json:"dataPrev"`
-	Temp     *number `json:"tMed"`
 	Humidity *number `json:"hR"`
 }
 
@@ -153,7 +152,7 @@ func Decode(r io.Reader) ([]Point, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, Point{Time: t, Temp: p.Temp.float(), Humidity: p.Humidity.float()})
+		out = append(out, Point{Time: t, Humidity: p.Humidity.float()})
 	}
 	if len(raw) > 0 && len(out) == 0 {
 		return nil, fmt.Errorf("decode forecast: no hourly rows in %d", len(raw))

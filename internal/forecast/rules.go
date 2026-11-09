@@ -1,7 +1,8 @@
-// Package forecast computes the site's own "extra" alerts (heat, cold, low
-// humidity) from IPMA's hourly forecast for each concelho. They are not
-// IPMA warnings: the thresholds are the site owner's, and every message
-// and page that shows them must say so.
+// Package forecast computes the site's own "extra" alerts from IPMA's hourly
+// forecast for each concelho. Only low humidity: IPMA has no warning for it,
+// while heat and cold are left to IPMA's own Tempo Quente / Tempo Frio
+// warnings (district thresholds, 48 h persistence), which the owner's
+// thresholds contradicted. The thresholds are the site owner's.
 package forecast
 
 import (
@@ -16,12 +17,10 @@ import (
 type Measure string
 
 const (
-	Heat Measure = "calor"    // hourly temperature, high
-	Cold Measure = "frio"     // hourly temperature, low
-	Dry  Measure = "humidade" // hourly relative humidity, low
+	Dry Measure = "humidade" // hourly relative humidity, low
 )
 
-// Rule maps a measure to levels. For "below" rules (cold, dry) a level is
+// Rule maps a measure to levels. For "below" rules (low humidity) a level is
 // reached when the value is at or under its threshold; otherwise at or over.
 type Rule struct {
 	Measure Measure `json:"measure"`
@@ -33,10 +32,9 @@ type Rule struct {
 	Red     float64 `json:"red"`
 }
 
-// DefaultRules are the owner's thresholds (decided 2026-11-06).
+// DefaultRules are the owner's thresholds (decided 2026-11-06; heat and
+// cold dropped 2026-11-09).
 var DefaultRules = []Rule{
-	{Measure: Heat, Name: "Calor", Unit: "°C", Yellow: 35, Orange: 38, Red: 40},
-	{Measure: Cold, Name: "Frio", Unit: "°C", Below: true, Yellow: 7, Orange: 4, Red: 0},
 	{Measure: Dry, Name: "Humidade baixa", Unit: "%", Below: true, Yellow: 40, Orange: 30, Red: 20},
 }
 
@@ -69,8 +67,9 @@ func (r Rule) worse(a, b float64) bool {
 
 func (r Rule) validate() error {
 	switch r.Measure {
-	case Heat, Cold, Dry:
+	case Dry:
 	default:
+		// "calor" and "frio" were removed on purpose: IPMA warns about them.
 		return fmt.Errorf("unknown measure %q", r.Measure)
 	}
 	if r.Name == "" {

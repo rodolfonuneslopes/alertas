@@ -44,7 +44,7 @@ var migrations = []string{
 		k TEXT PRIMARY KEY,
 		v TEXT NOT NULL
 	);`,
-	// 2: extra alerts (the site's own heat/cold/humidity thresholds), opt-in
+	// 2: extra alerts (the site's own thresholds; low humidity only since 2026-11-09), opt-in
 	// per chat, and the ones already notified.
 	`ALTER TABLE subscribers ADD COLUMN extra INTEGER NOT NULL DEFAULT 0;
 	CREATE TABLE alert_state (

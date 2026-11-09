@@ -53,7 +53,7 @@ func FormatNumber(v float64) string {
 	return strings.Replace(strconv.FormatFloat(v, 'f', -1, 64), ".", ",", 1)
 }
 
-// ValuePhrase describes an alert's extreme value: "máx. 39,2 °C".
+// ValuePhrase describes an alert's extreme value: "mín. 18 %".
 func ValuePhrase(r forecast.Rule, v float64) string {
 	prefix := "máx."
 	if r.Below {
@@ -62,7 +62,7 @@ func ValuePhrase(r forecast.Rule, v float64) string {
 	return fmt.Sprintf("%s %s %s", prefix, FormatNumber(v), r.Unit)
 }
 
-// ThresholdsPhrase lists a rule's thresholds: "≥ 35 / 38 / 40 °C".
+// ThresholdsPhrase lists a rule's thresholds: "≤ 40 / 30 / 20 %".
 func ThresholdsPhrase(r forecast.Rule) string {
 	op := "≥"
 	if r.Below {
@@ -96,10 +96,11 @@ func RenderAlerts(title string, evs []forecast.Event, rules []forecast.Rule, pub
 	if len(evs) == 0 {
 		return nil
 	}
-	header := fmt.Sprintf("🌡️ <b>%s</b>\n<i>%s</i>", html.EscapeString(title), ExtraDisclaimer)
+	header := fmt.Sprintf("🏜️ <b>%s</b>\n<i>%s</i>", html.EscapeString(title), ExtraDisclaimer)
 	footer := ""
 	if publicURL != "" {
-		footer = fmt.Sprintf("\n\n<a href=\"%s/#extra\">Ver no site</a>", html.EscapeString(publicURL))
+		// The site lists these alerts among the warnings: no section to jump to.
+		footer = fmt.Sprintf("\n\n<a href=\"%s/\">Ver no site</a>", html.EscapeString(publicURL))
 	}
 	blocks := make([]string, len(evs))
 	for i, ev := range evs {

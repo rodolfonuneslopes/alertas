@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   filterByWindow, filterByArea, sortWarnings, groupByLevel, maxLevelByArea,
   formatWindow, TIME_ZONE, typeIcon, levelRank, levelForAreas, esc,
-  formatNumber, thresholdsText, filterAlertsByConcelho, concelhoKey, groupAlerts, formatDay, formatHours,
+  formatNumber, concelhoKey, alertsAsWarnings,
 } from '../../internal/handler/web/logic.js';
 
 const NOW = new Date('2026-11-06T12:00:00Z');
@@ -111,7 +111,6 @@ test('formatWindow follows summer time in Lisbon', () => {
 test('times default to mainland Portugal (Lisbon) time', () => {
   assert.equal(TIME_ZONE, 'Europe/Lisbon');
   assert.equal(formatWindow('2026-07-01T12:00:00Z', '2026-07-01T15:00:00Z'), 'qua 01, 13:00–16:00');
-  assert.equal(formatHours('2026-07-01T12:00:00Z', '2026-07-01T15:00:00Z'), '13:00–16:00');
 });
 
 test('typeIcon has a fallback for unknown types', () => {
@@ -129,19 +128,20 @@ test('esc escapes HTML special characters', () => {
   assert.equal(esc(`<b>"x" & y</b>`), '&lt;b&gt;&quot;x&quot; &amp; y&lt;/b&gt;');
 });
 
-// --- Extra alerts ---
+// --- The site's own alerts, shown as warnings ---
 
 const RULES = [
-  { measure: 'calor', name: 'Calor', unit: '°C', below: false, yellow: 35, orange: 38, red: 40 },
-  { measure: 'frio', name: 'Frio', unit: '°C', below: true, yellow: 7, orange: 4, red: 0 },
   { measure: 'humidade', name: 'Humidade baixa', unit: '%', below: true, yellow: 40, orange: 30, red: 20 },
 ];
 const CONCELHOS = new Map([
   ['beja', { id: 'beja', label: 'Beja', areas: ['BJA'] }],
   ['serpa', { id: 'serpa', label: 'Serpa', areas: ['BJA'] }],
+  ['mertola', { id: 'mertola', label: 'Mértola', areas: ['BJA'] }],
   ['guarda', { id: 'guarda', label: 'Guarda', areas: ['GDA'] }],
 ]);
-const al = (concelho, measure, level, value, day = '2026-11-06') => ({ concelho, measure, level, value, day, start: at(0), end: at(3) });
+const AREA_NAMES = { BJA: 'Beja', GDA: 'Guarda' };
+const al = (concelho, level, value, startH = 0, endH = 3, day = '2026-11-06') =>
+  ({ concelho, measure: 'humidade', level, value, day, start: at(startH), end: at(endH) });
 
 test('formatNumber uses a decimal comma', () => {
   assert.equal(formatNumber(38.5), '38,5');
@@ -149,46 +149,47 @@ test('formatNumber uses a decimal comma', () => {
   assert.equal(formatNumber(-2.25), '-2,2');
 });
 
-test('thresholdsText shows the direction and unit', () => {
-  assert.equal(thresholdsText(RULES[0]), '≥ 35 / 38 / 40 °C');
-  assert.equal(thresholdsText(RULES[1]), '≤ 7 / 4 / 0 °C');
-});
-
-test('filterAlertsByConcelho keeps one concelho and shows nothing without one', () => {
-  const alerts = [al('beja', 'calor', 'yellow', 36), al('serpa', 'calor', 'yellow', 37), al('beja', 'humidade', 'yellow', 38)];
-  assert.deepEqual(filterAlertsByConcelho(alerts, 'beja').map(a => a.measure), ['calor', 'humidade']);
-  assert.equal(filterAlertsByConcelho(alerts, 'guarda').length, 0);
-  assert.equal(filterAlertsByConcelho(alerts, '').length, 0);
-  assert.equal(filterAlertsByConcelho(alerts, null).length, 0);
-});
-
 test('concelhoKey ignores case and surrounding spaces', () => {
   assert.equal(concelhoKey('  Évora '), concelhoKey('ÉVORA'));
   assert.notEqual(concelhoKey('Évora'), concelhoKey('Evora'));
 });
 
-test('groupAlerts: levels, then day/measure cards, most extreme first', () => {
-  const groups = groupAlerts([
-    al('beja', 'calor', 'yellow', 36),
-    al('serpa', 'calor', 'yellow', 37.5),
-    al('guarda', 'frio', 'yellow', 8),
-    al('guarda', 'frio', 'red', -1, '2026-11-07'),
-    al('beja', 'calor', 'yellow', 35, '2026-11-07'),
-  ], RULES, CONCELHOS);
-  assert.deepEqual(groups.map(g => [g.level, g.count]), [['red', 1], ['yellow', 4]]);
-  const yellow = groups[1].cards;
-  assert.deepEqual(yellow.map(c => `${c.day} ${c.measure}`), ['2026-11-06 calor', '2026-11-06 frio', '2026-11-07 calor']);
-  // Heat: hottest first.
-  assert.deepEqual(yellow[0].alerts.map(a => a.concelho), ['serpa', 'beja']);
+test('alertsAsWarnings merges concelhos into one warning per district and day', () => {
+  const ws = alertsAsWarnings([
+    al('serpa', 'orange', 26, 1, 4),
+    al('beja', 'red', 18.5, 0, 3),
+    al('mertola', 'yellow', 38, 2, 6),
+    al('guarda', 'yellow', 39),
+    al('beja', 'yellow', 35, 24, 27, '2026-11-07'),
+  ], RULES, CONCELHOS, AREA_NAMES);
+  assert.equal(ws.length, 3);
+  const [bja, gda, bjaNext] = ws;
+  assert.deepEqual(
+    { ...bja },
+    {
+      areaId: 'BJA', areaName: 'Beja', type: 'Humidade baixa', level: 'red', start: at(0), end: at(6),
+      text: 'Valores mínimos previstos: Beja 18,5 %, Serpa 26 %, Mértola 38 %.',
+    },
+  );
+  assert.equal(gda.areaId, 'GDA');
+  assert.equal(gda.level, 'yellow');
+  assert.equal(bjaNext.start, at(24));
 });
 
-test('groupAlerts sorts "below" measures lowest first', () => {
-  const [g] = groupAlerts([al('beja', 'frio', 'yellow', 9), al('guarda', 'frio', 'yellow', 6)], RULES, CONCELHOS);
-  assert.deepEqual(g.cards[0].alerts.map(a => a.concelho), ['guarda', 'beja']);
+test('alertsAsWarnings fit the warning pipeline (filters, map levels, icon)', () => {
+  const ws = alertsAsWarnings([al('beja', 'orange', 25), al('guarda', 'yellow', 39)], RULES, CONCELHOS, AREA_NAMES);
+  const all = [w('LSB', 'yellow', -1, 1), ...ws];
+  assert.deepEqual(filterByArea(all, 'BJA').map(x => x.type), ['Humidade baixa']);
+  assert.deepEqual(maxLevelByArea(filterByWindow(all, 'now', NOW)), { LSB: 'yellow', BJA: 'orange', GDA: 'yellow' });
+  assert.equal(typeIcon('Humidade baixa'), '🏜️');
 });
 
-test('formatDay and formatHours', () => {
-  assert.equal(formatDay('2026-11-07'), 'sáb 07');
-  assert.equal(formatHours('2026-11-06T13:00:00Z', '2026-11-06T18:00:00Z', 'Europe/Lisbon'), '13:00–18:00');
-  assert.equal(formatHours('2026-11-06T22:00:00Z', '2026-11-07T00:00:00Z', 'Europe/Lisbon'), '22:00–24:00');
+test('alertsAsWarnings drops unknown rules and concelhos', () => {
+  const ws = alertsAsWarnings([
+    al('beja', 'yellow', 35),
+    { ...al('beja', 'yellow', 35), measure: 'calor' },
+    al('funchal', 'red', 10),
+  ], RULES, CONCELHOS, AREA_NAMES);
+  assert.equal(ws.length, 1);
+  assert.deepEqual(alertsAsWarnings(undefined, RULES, CONCELHOS, AREA_NAMES), []);
 });

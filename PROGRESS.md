@@ -16,11 +16,12 @@ district by the highest level in the selected period; clicking
 a shape filters the list. With `TELEGRAM_BOT_TOKEN` set, a Telegram bot takes subscriptions per
 concelho (deep link from the site, name search, or menus), and the notifier
 messages subscribers about new/escalated warnings after each poll.
-**Extra alerts** (the owner's own thresholds, "não são avisos do IPMA"):
+**Extra alerts** (the owner's own thresholds on IPMA's forecast):
 every 3h the forecast poller sweeps IPMA's hourly forecast for the 278
 mainland concelhos (278 forecast points, 1 req/s, conditional requests) and computes
-heat / cold / low-humidity alerts per concelho and day. They appear in their
-own section of the site (`/api/alerts`) and, for chats that turn on `/extra`,
+low-humidity alerts per concelho and day (heat/cold dropped 2026-11-09:
+IPMA covers them). On the site they are listed and mapped together with
+IPMA's warnings, one card per district and day (`/api/alerts`), and, for chats that turn on `/extra`,
 in Telegram.
 Mock mode reads `testdata/mock.json` on every poll. The Docker image
 builds and runs. The code is on GitHub (private repo
@@ -52,11 +53,12 @@ builds and runs. The code is on GitHub (private repo
 
 ## Extra alerts (built 2026-11-06)
 
-- **Thresholds (owner only):** calor ≥35/38/40 °C, frio ≤7/4/0 °C,
-  humidade ≤40/30/20 % (yellow/orange/red), on **hourly** values (`tMed`,
-  `hR`). Defaults in `forecast.DefaultRules`; `RULES_FILE` (JSON) overrides
-  them, e.g. from a ConfigMap. Frio was 10/5/0 at first; lowered to 7/4/0
-  the same day because ≤10 °C fires on most winter nights.
+- **Thresholds (owner only):** humidade ≤40/30/20 % (yellow/orange/red), on
+  **hourly** relative humidity (`hR`). Defaults in `forecast.DefaultRules`;
+  `RULES_FILE` (JSON) overrides them, e.g. from a ConfigMap; `humidade` is
+  the only accepted measure. Calor (≥35/38/40 °C) and frio (≤7/4/0, at
+  first 10/5/0 °C) existed until 2026-11-09, when they were removed because
+  they duplicated and contradicted IPMA's Tempo Quente / Tempo Frio.
 - **Data:** `GET api.ipma.pt/public-data/forecast/aggregate/{globalIdLocal}.json`
   (UNDOCUMENTED, outside `open-data`). 105 rows: hourly (idPeriodo 1, ~71 h),
   3-hourly (3) and daily (24). Only hourly rows are used (daily tMin/tMax
@@ -82,12 +84,15 @@ builds and runs. The code is on GitHub (private repo
   `/extra`, a button in `/listar`, and a hint on subscribe. Uses each
   subscription's min level. Turning it on shows current extra alerts;
   `/avisos` includes them when on. Every message header carries the
-  disclaimer.
-- **Site:** a separate "Alertas extra" section under the official list,
-  dashed borders, with the thresholds and a concelho search box. Alerts are
-  listed only for the chosen concelho (remembered in localStorage as
-  `extraConcelho`), never for the whole country; the area menu doesn't
-  affect them. Follows the period selector. The map stays IPMA-only.
+  disclaimer ("não são avisos do IPMA": a chat has no footer).
+- **Site:** mixed into the warnings list and map, with no separate section
+  or "not IPMA" label (the footer credits IPMA). `alertsAsWarnings` in
+  logic.js turns concelho alerts into IPMA-shaped warnings: one per
+  district, measure and day, at the highest level, start–end spanning the
+  concelhos, text "Valores mínimos previstos: Beja 18 %, …" (most extreme
+  first). So the period buttons, district filter, level groups and map
+  colours treat them like IPMA's. (Until 2026-11-09: a separate "Alertas
+  extra" section with a concelho picker.)
 
 ## Confirmed API contract
 
@@ -194,10 +199,24 @@ builds and runs. The code is on GitHub (private repo
   by the notifier and removable via `/listar`, so no store migration. Old
   `reg:…` buttons in chats open the district list. Old `?area=AOR` links
   and saved filters fall back to all districts.
+- 2026-11-09: **heat and cold extra alerts removed; low humidity mixed
+  into the site's warning list** (owner's decision). Checked first: IPMA's
+  Tempo Quente / Tempo Frio criteria (ipma.pt criteria page) use
+  per-district thresholds (heat yellow from 31 °C in Aveiro/Guarda/Leiria to
+  38 °C in Santarém; cold red from < -1 °C in Lisboa to < -10 °C in
+  Bragança) and ≥ 48 h duration, so the owner's flat 35/38/40 and 7/4/0
+  would often disagree (e.g. Évora 40 °C: ours red, IPMA yellow; Bragança
+  0 °C: ours red, IPMA nothing). IPMA has no humidity warning, so no
+  overlap there. Site: no "não são avisos do IPMA" label any more (the
+  footer credits IPMA); CLAUDE.md updated. Telegram `/extra` messages keep
+  the note. Grouped per district (like IPMA) rather than per concelho, so a
+  dry summer day can't flood the list. Measures `calor`/`frio` and
+  `Point.Temp` deleted, so RULES_FILE can't bring them back.
 
 ## Done
 
-- [x] Extra alerts on the site only for a chosen concelho (search box in the section, shared `<datalist>` with the subscribe card), 27 JS tests
+- [x] Extra alerts: low humidity only (heat/cold removed), mixed into the site's warning list and map per district and day (`alertsAsWarnings`), separate section and picker removed, forecast mock dries Beja/Évora/Faro/Setúbal/Santarém, docs + CLAUDE.md rule updated, 24 JS tests
+- [x] Extra alerts on the site only for a chosen concelho (superseded 2026-11-09) (search box in the section, shared `<datalist>` with the subscribe card), 27 JS tests
 - [x] Madeira and the Azores removed: 18 areas, 278 concelhos and forecast points, feed filter, `Region`/per-area timezones gone (Lisbon time everywhere), bot menu straight to districts, mainland-only `map.svg` (306×600, regenerated with `tools/mkmap`), docs. Replaces the earlier one-frame-at-a-time map view.
 
 - [x] Phase 3b: extra alerts. `internal/forecast` (rules, Evaluate, Diff, ETag client, sweeping poller, mock), store migration 2, notifier `ProcessAlerts` (shares a send lock with warnings), bot `/extra`, `/api/alerts`, site section
@@ -275,3 +294,19 @@ builds and runs. The code is on GitHub (private repo
   map frames, Lisbon time), `tools/mkmap` + regenerated `map.svg` (the old
   generator was first checked to reproduce the committed map byte for byte
   from Natural Earth v5.1.2), mock data, tests, docs.
+
+### 2026-11-09
+- Checked the extra alerts against IPMA's Tempo Quente / Tempo Frio
+  criteria (see Decisions log): heat and cold overlapped and clashed, so
+  they were removed; low humidity now sits in the main list and map, one
+  card per district and day. Verified with `go test -race`, 24 JS tests and
+  a headless-Chrome run of the mock (humidity cards in the level groups
+  next to IPMA's, map coloured, no separate section or "não são" text, no
+  console errors).
+- Dead-end: one bulk edit script failed half-way on a non-unique emoji
+  match in bot.go; fixed by replacing that emoji everywhere in the file.
+- Site polish (same branch): name is now "Alertas Meteorológicos" (title +
+  header); map legend and the hint under the map removed; "Em caso de
+  emergência ligue 112" removed from the footer and the bot's help (which
+  now opens with "Alertas Meteorológicos no Telegram");
+  the area menu's first option reads "Portugal".

@@ -20,6 +20,7 @@ const TYPE_ICONS = {
   'Nevoeiro': '🌫️',
   'Tempo Quente': '🌡️',
   'Tempo Frio': '🥶',
+  'Humidade baixa': '🏜️', // the site's own alert (see alertsAsWarnings)
   'Neve': '❄️',
   'Trovoada': '⛈️',
 };
@@ -133,29 +134,11 @@ export function formatWindow(start, end, timeZone = TIME_ZONE) {
   return `${day(s)}, ${time(s)} → ${day(e)}, ${time(e)}`;
 }
 
-// --- Extra alerts (the site's own thresholds on IPMA's forecast) ---
-
-export const MEASURES = {
-  calor:    { order: 0, icon: '🥵' },
-  frio:     { order: 1, icon: '🥶' },
-  humidade: { order: 2, icon: '🏜️' },
-};
+// --- The site's own alerts (low humidity), shown like IPMA's warnings ---
 
 // "38,5" — Portuguese decimal comma, no trailing zeros.
 export function formatNumber(v) {
   return String(Math.round(v * 10) / 10).replace('.', ',');
-}
-
-// "≥ 35 / 38 / 40 °C" for a rule from /api/alerts.
-export function thresholdsText(rule) {
-  const op = rule.below ? '≤' : '≥';
-  return `${op} ${formatNumber(rule.yellow)} / ${formatNumber(rule.orange)} / ${formatNumber(rule.red)} ${rule.unit}`;
-}
-
-// The site shows extra alerts for one chosen concelho, never for the whole
-// country: no concelho means no alerts.
-export function filterAlertsByConcelho(alerts, concelhoId) {
-  return concelhoId ? alerts.filter(a => a.concelho === concelhoId) : [];
 }
 
 // Key for matching a typed concelho name: case and surrounding spaces ignored.
@@ -163,45 +146,39 @@ export function concelhoKey(label) {
   return label.trim().toLocaleLowerCase('pt');
 }
 
-// Groups alerts by level (most severe first), then by day and measure,
-// listing the concelhos with the most extreme values first:
-// [{ level, label, count, cards: [{ day, measure, alerts }] }]
-export function groupAlerts(alerts, rules, concelhos) {
-  const below = Object.fromEntries((rules ?? []).map(r => [r.measure, r.below]));
-  const label = a => concelhos.get(a.concelho)?.label ?? a.concelho;
-  const groups = [];
-  for (const level of Object.keys(LEVELS)) {
-    const inLevel = alerts.filter(a => a.level === level);
-    if (!inLevel.length) continue;
-    const cards = new Map();
-    for (const a of inLevel) {
-      const key = `${a.day}|${a.measure}`;
-      if (!cards.has(key)) cards.set(key, { day: a.day, measure: a.measure, alerts: [] });
-      cards.get(key).alerts.push(a);
-    }
-    const list = [...cards.values()].sort((x, y) =>
-      x.day.localeCompare(y.day) ||
-      (MEASURES[x.measure]?.order ?? 9) - (MEASURES[y.measure]?.order ?? 9));
-    for (const c of list) {
-      const sign = below[c.measure] ? 1 : -1;
-      c.alerts.sort((x, y) => sign * (x.value - y.value) || label(x).localeCompare(label(y), 'pt'));
-    }
-    groups.push({ level, label: LEVELS[level].label, count: inLevel.length, cards: list });
+// Turns /api/alerts into warning-shaped entries so they share the list and
+// the map with IPMA's warnings. IPMA warns per district, so concelho alerts
+// are merged per district, measure and day: the highest level, the hours
+// from the earliest start to the latest end, and the concelhos with their
+// values, most extreme first. Alerts with an unknown rule or concelho are
+// dropped.
+//   alerts: [{ concelho, measure, level, day, start, end, value }]
+//   rules: [{ measure, name, unit, below }]
+//   concelhos: Map id → { label, areas }; areaNames: { areaId: name }
+export function alertsAsWarnings(alerts, rules, concelhos, areaNames) {
+  const ruleFor = Object.fromEntries((rules ?? []).map(r => [r.measure, r]));
+  const groups = new Map();
+  for (const a of alerts ?? []) {
+    const rule = ruleFor[a.measure];
+    const c = concelhos.get(a.concelho);
+    const areaId = c?.areas?.[0];
+    if (!rule || !areaId) continue;
+    const key = `${areaId}|${a.measure}|${a.day}`;
+    if (!groups.has(key)) groups.set(key, { areaId, rule, items: [] });
+    groups.get(key).items.push({ ...a, label: c.label });
   }
-  return groups;
-}
-
-// "sáb 07" for a YYYY-MM-DD day (already local to the concelho).
-export function formatDay(day) {
-  const [y, m, d] = day.split('-').map(Number);
-  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${String(d).padStart(2, '0')}`;
-}
-
-// "13:00–18:00" in the given timezone; an end at midnight reads 24:00.
-export function formatHours(start, end, timeZone = TIME_ZONE) {
-  const fmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
-  const e = fmt.format(new Date(end));
-  return `${fmt.format(new Date(start))}–${e === '00:00' ? '24:00' : e}`;
+  return [...groups.values()].map(({ areaId, rule, items }) => {
+    const sign = rule.below ? 1 : -1;
+    items.sort((x, y) => sign * (x.value - y.value) || x.label.localeCompare(y.label, 'pt'));
+    const level = items.reduce((best, a) => (levelRank(a.level) > levelRank(best) ? a.level : best), undefined);
+    const start = items.reduce((m, a) => (new Date(a.start) < new Date(m) ? a.start : m), items[0].start);
+    const end = items.reduce((m, a) => (new Date(a.end) > new Date(m) ? a.end : m), items[0].end);
+    const values = items.map(a => `${a.label} ${formatNumber(a.value)} ${rule.unit}`).join(', ');
+    return {
+      areaId, areaName: areaNames[areaId] ?? areaId, type: rule.name, level, start, end,
+      text: `${rule.below ? 'Valores mínimos' : 'Valores máximos'} previstos: ${values}.`,
+    };
+  });
 }
 
 export function esc(str) {

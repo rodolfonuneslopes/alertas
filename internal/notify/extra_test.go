@@ -8,6 +8,7 @@ import (
 	"github.com/rodolfonuneslopes/alertas/internal/forecast"
 	"github.com/rodolfonuneslopes/alertas/internal/ipma"
 	"github.com/rodolfonuneslopes/alertas/internal/store"
+	"github.com/rodolfonuneslopes/alertas/internal/warnings"
 )
 
 func alert(concelho string, m forecast.Measure, level ipma.Level, value float64) forecast.Alert {
@@ -25,85 +26,86 @@ func TestMatchAlerts(t *testing.T) {
 	evs := []forecast.Event{
 		{Kind: forecast.New, Alert: alert("mertola", forecast.Dry, ipma.Yellow, 36)},
 		{Kind: forecast.New, Alert: alert("beja", forecast.Dry, ipma.Red, 15)},
-		{Kind: forecast.New, Alert: alert("serpa", forecast.Dry, ipma.Orange, 28)},
+		{Kind: forecast.Escalated, PrevLevel: ipma.Yellow, Alert: alert("serpa", forecast.Dry, ipma.Orange, 28)},
 	}
 	subs := []store.Subscription{
 		{ChatID: 1, Concelho: "beja", MinLevel: ipma.Yellow},
 		{ChatID: 1, Concelho: "mertola", MinLevel: ipma.Yellow},
 		{ChatID: 2, Concelho: "beja", MinLevel: ipma.Orange},
-		{ChatID: 2, Concelho: "mertola", MinLevel: ipma.Orange},
+		{ChatID: 2, Concelho: "mertola", MinLevel: ipma.Orange}, // yellow is below their minimum
+		{ChatID: 3, Concelho: "serpa", MinLevel: ipma.Yellow},
+		{ChatID: 4, Concelho: "moura", MinLevel: ipma.Yellow}, // same district, other concelho: nothing
 	}
-	got := MatchAlerts(evs, subs)
-	if len(got[1]) != 2 || got[1][0].Alert.Concelho != "beja" {
+	got := MatchAlerts(evs, forecast.DefaultRules, subs)
+
+	if len(got[1]) != 2 || got[1][0].Concelhos[0] != "Beja" || got[1][1].Concelhos[0] != "Mértola" {
 		t.Errorf("chat 1 wants Beja and Mértola, red first: %+v", got[1])
 	}
-	if len(got[2]) != 1 || got[2][0].Alert.Level != ipma.Red {
+	if len(got[2]) != 1 || got[2][0].Warning.Level != ipma.Red {
 		t.Errorf("chat 2 (laranja+) wants only the red one: %+v", got[2])
 	}
-}
-
-func TestFormatAlert(t *testing.T) {
-	ev := forecast.Event{Kind: forecast.New, Alert: alert("beja", forecast.Dry, ipma.Orange, 28.5)}
-	got := FormatAlert(ev, forecast.DefaultRules)
-	for _, want := range []string{"🟠", "<b>Humidade baixa · laranja</b>", "Beja", "sex 06, 15:00–18:00", "mín. 28,5 %"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in %q", want, got)
-		}
+	if _, ok := got[4]; ok {
+		t.Errorf("alerts are per concelho, not per district: %+v", got[4])
 	}
-	ev = forecast.Event{Kind: forecast.Escalated, PrevLevel: ipma.Yellow, Alert: alert("guarda", forecast.Dry, ipma.Red, 17)}
-	got = FormatAlert(ev, forecast.DefaultRules)
-	for _, want := range []string{"agravado para vermelho</b> (era amarelo)", "Guarda", "sex 06, 15:00–18:00", "mín. 17 %"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in %q", want, got)
-		}
+	// The warning shape: district as area, rule name as type, value as text.
+	w := got[1][0].Warning
+	want := ipma.Warning{
+		AreaID: "BJA", AreaName: "Beja", Type: "Humidade baixa", Level: ipma.Red,
+		Start: t0, End: t0.Add(3 * time.Hour), Text: "Valores mínimos previstos: Beja 15 %.",
+	}
+	if w != want {
+		t.Errorf("got  %+v\nwant %+v", w, want)
+	}
+	if e := got[3][0]; e.Kind != warnings.Escalated || e.PrevLevel != ipma.Yellow {
+		t.Errorf("escalation lost: %+v", e)
 	}
 }
 
-func TestRenderAlerts_AlwaysCarriesTheDisclaimer(t *testing.T) {
-	var evs []forecast.Event
-	for range 120 { // enough to need several messages
-		evs = append(evs, forecast.Event{Alert: alert("beja", forecast.Dry, ipma.Yellow, 36)})
+func TestAlertsLookLikeWarnings(t *testing.T) {
+	subs := []store.Subscription{{ChatID: 1, Concelho: "beja", MinLevel: ipma.Yellow}}
+	ms := MatchAlerts([]forecast.Event{{Kind: forecast.New, Alert: alert("beja", forecast.Dry, ipma.Orange, 28.5)}}, forecast.DefaultRules, subs)[1]
+	want := "🟠 <b>Aviso laranja · Humidade baixa</b>\nDistrito de Beja (Beja)\nsex 06, 15:00–18:00\nValores mínimos previstos: Beja 28,5 %."
+	if got := FormatWarning(ms[0]); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
-	msgs := RenderAlerts("Alertas extra", evs, forecast.DefaultRules, "https://alertas.example")
-	if len(msgs) < 2 {
-		t.Fatalf("want a split, got %d messages", len(msgs))
-	}
-	if !strings.Contains(msgs[0], "não são avisos do IPMA") {
-		t.Errorf("first message lacks the disclaimer: %q", msgs[0][:200])
-	}
-	if !strings.HasSuffix(msgs[len(msgs)-1], `<a href="https://alertas.example/">Ver no site</a>`) {
-		t.Errorf("last message lacks the link")
-	}
-	for i, m := range msgs {
-		if len(m) > 4096 {
-			t.Errorf("message %d is %d long", i, len(m))
-		}
+
+	esc := []forecast.Event{{Kind: forecast.Escalated, PrevLevel: ipma.Yellow, Alert: alert("beja", forecast.Dry, ipma.Red, 17)}}
+	ms = MatchAlerts(esc, forecast.DefaultRules, subs)[1]
+	if got := FormatWarning(ms[0]); !strings.HasPrefix(got, "🔴 <b>Agravado para vermelho · Humidade baixa</b> (era amarelo)\n") {
+		t.Errorf("escalation: %q", got)
 	}
 }
 
-func TestThresholdsPhrase(t *testing.T) {
-	if got := ThresholdsPhrase(forecast.DefaultRules[0]); got != "≤ 40 / 30 / 20 %" {
-		t.Errorf("humidity: %q", got)
+func TestCurrent_MixesWarningsAndAlerts(t *testing.T) {
+	subs := []store.Subscription{{ChatID: 1, Concelho: "beja", MinLevel: ipma.Yellow}}
+	ws := []ipma.Warning{warning("BJA", ipma.Yellow, "Nevoeiro", 0, 3), warning("LSB", ipma.Red, "Vento", 0, 3)}
+	as := []forecast.Alert{alert("beja", forecast.Dry, ipma.Orange, 25), alert("serpa", forecast.Dry, ipma.Red, 15)}
+	got := Current(ws, as, forecast.DefaultRules, subs, 1)
+	if len(got) != 2 || got[0].Warning.Type != "Humidade baixa" || got[1].Warning.Type != "Nevoeiro" {
+		t.Errorf("want Beja's humidity (orange) then fog (yellow): %+v", got)
 	}
-	if got := ThresholdsPhrase(forecast.Rule{Yellow: 1, Orange: 2.5, Red: 3, Unit: "x"}); got != "≥ 1 / 2,5 / 3 x" {
-		t.Errorf("above rule: %q", got)
+	if got := Current(ws, nil, nil, subs, 1); len(got) != 1 {
+		t.Errorf("without alerts, the warnings alone: %+v", got)
 	}
 }
 
 func TestProcessAlerts(t *testing.T) {
 	n, st, fs := newNotifier(t)
 	must(t, st.Subscribe(ctx, 1, "beja", ipma.Yellow))
-	must(t, st.Subscribe(ctx, 2, "beja", ipma.Yellow)) // never opts in
-	if _, err := st.SetExtra(ctx, 1, true); err != nil {
-		t.Fatal(err)
-	}
+	must(t, st.Subscribe(ctx, 2, "beja", ipma.Yellow))
+	must(t, st.Subscribe(ctx, 3, "serpa", ipma.Yellow))
 
 	must(t, n.ProcessAlerts(ctx, alertSnap(alert("beja", forecast.Dry, ipma.Yellow, 36))))
-	if len(fs.sent[1]) != 1 || !strings.Contains(fs.sent[1][0], "Humidade baixa · amarelo") || !strings.Contains(fs.sent[1][0], "não são avisos do IPMA") {
-		t.Fatalf("new alert: %v", fs.sent[1])
+	for _, chat := range []int64{1, 2} { // no opt-in: every subscriber
+		if len(fs.sent[chat]) != 1 || !strings.Contains(fs.sent[chat][0], "Aviso amarelo · Humidade baixa") {
+			t.Fatalf("chat %d: %v", chat, fs.sent[chat])
+		}
+		if strings.Contains(fs.sent[chat][0], "IPMA") {
+			t.Errorf("the site's alerts must not be attributed to IPMA: %q", fs.sent[chat][0])
+		}
 	}
-	if len(fs.sent[2]) != 0 {
-		t.Errorf("chat 2 didn't opt in: %v", fs.sent[2])
+	if len(fs.sent[3]) != 0 {
+		t.Errorf("chat 3 follows Serpa, not Beja: %v", fs.sent[3])
 	}
 
 	// Same alert again, and a wobble down: silent.
@@ -115,15 +117,35 @@ func TestProcessAlerts(t *testing.T) {
 	}
 
 	must(t, n.ProcessAlerts(ctx, alertSnap(alert("beja", forecast.Dry, ipma.Red, 18))))
-	if len(fs.sent[1]) != 2 || !strings.Contains(fs.sent[1][1], "agravado para vermelho") {
+	if len(fs.sent[1]) != 2 || !strings.Contains(fs.sent[1][1], "Agravado para vermelho · Humidade baixa") {
 		t.Fatalf("escalation: %v", fs.sent[1])
 	}
 
+	// Several new ones at once share the "N novos avisos" header, like warnings.
+	must(t, st.Subscribe(ctx, 1, "serpa", ipma.Yellow))
+	must(t, st.Subscribe(ctx, 1, "moura", ipma.Yellow))
+	all := alertSnap(alert("beja", forecast.Dry, ipma.Red, 18),
+		alert("serpa", forecast.Dry, ipma.Orange, 26), alert("moura", forecast.Dry, ipma.Yellow, 35))
+	must(t, n.ProcessAlerts(ctx, all))
+	if len(fs.sent[1]) != 3 || !strings.HasPrefix(fs.sent[1][2], "<b>2 novos avisos</b>\n\n🟠 <b>Aviso laranja · Humidade baixa</b>") {
+		t.Fatalf("two new alerts in one message, most severe first: %v", fs.sent[1])
+	}
+
 	// Restart: nothing repeats.
+	before := len(fs.sent[1])
 	n2 := New(st, fs, "")
 	n2.sleep = n.sleep
-	must(t, n2.ProcessAlerts(ctx, alertSnap(alert("beja", forecast.Dry, ipma.Red, 18))))
-	if len(fs.sent[1]) != 2 {
-		t.Errorf("restart re-notified: %v", fs.sent[1])
+	must(t, n2.ProcessAlerts(ctx, all))
+	if len(fs.sent[1]) != before {
+		t.Errorf("restart re-notified: %v", fs.sent[1][before:])
+	}
+}
+
+func TestNotificationHeader(t *testing.T) {
+	if h := NotificationHeader(1); h != "" {
+		t.Errorf("one warning needs no header: %q", h)
+	}
+	if h := NotificationHeader(3); h != "<b>3 novos avisos</b>" {
+		t.Errorf("got %q (must not say IPMA: it can include the site's own alerts)", h)
 	}
 }

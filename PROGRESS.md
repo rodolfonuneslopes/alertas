@@ -21,8 +21,9 @@ every 3h the forecast poller sweeps IPMA's hourly forecast for the 278
 mainland concelhos (278 forecast points, 1 req/s, conditional requests) and computes
 low-humidity alerts per concelho and day (heat/cold dropped 2026-11-09:
 IPMA covers them). On the site they are listed and mapped together with
-IPMA's warnings, one card per district and day (`/api/alerts`), and, for chats that turn on `/extra`,
-in Telegram.
+IPMA's warnings, one card per district and day (`/api/alerts`), and sent to
+every Telegram subscriber in the same format as IPMA's warnings (no opt-in
+since 2026-11-12).
 Mock mode reads `testdata/mock.json` on every poll. The Docker image
 builds and runs. The code is on GitHub (private repo
 `rodolfonuneslopes/alertas`, initial commit 8f8894d).
@@ -80,11 +81,16 @@ builds and runs. The code is on GitHub (private repo
   reached in hours not yet over; value = most extreme; start/end = first and
   last hour at yellow or above. State keeps the **highest level ever sent**
   until the day ends, so wobbles (orange → yellow → orange) stay quiet.
-- **Telegram:** opt-in per chat (`subscribers.extra`, migration 2), via
-  `/extra`, a button in `/listar`, and a hint on subscribe. Uses each
-  subscription's min level. Turning it on shows current extra alerts;
-  `/avisos` includes them when on. Every message header carries the
-  disclaimer ("não são avisos do IPMA": a chat has no footer).
+- **Telegram:** like IPMA's warnings, for every subscriber (no `/extra`
+  since 2026-11-12). `notify.MatchAlerts` turns each alert into a
+  warning-shaped `Matched` (area = the concelho's district, type = rule
+  name, text "Valores mínimos previstos: Beja 18 %."), so `Render`, the
+  "N novos avisos" header, min levels and links are shared. Per concelho:
+  a chat gets it only for concelhos it follows (IPMA's are district-wide).
+  `/avisos` and the list after subscribing show both together
+  (`notify.Current`). `subscribers.extra` (migration 2) is no longer read.
+  Until 2026-11-12: opt-in via `/extra`, with a "não são avisos do IPMA"
+  header.
 - **Site:** mixed into the warnings list and map, with no separate section
   or "not IPMA" label (the footer credits IPMA). `alertsAsWarnings` in
   logic.js turns concelho alerts into IPMA-shaped warnings: one per
@@ -212,9 +218,20 @@ builds and runs. The code is on GitHub (private repo
   the note. Grouped per district (like IPMA) rather than per concelho, so a
   dry summer day can't flood the list. Measures `calor`/`frio` and
   `Point.Temp` deleted, so RULES_FILE can't bring them back.
+- 2026-11-12: **the site's alerts are treated exactly like IPMA's warnings
+  in Telegram too** (owner's decision): `/extra`, its opt-in and the "não
+  são avisos do IPMA" note are gone; every subscriber gets low-humidity
+  alerts for their concelhos in the warning format. Texts that can cover
+  both must not attribute them to IPMA ("N novos avisos", no longer "N
+  novos avisos do IPMA"; the site's subscribe card now says "quando houver
+  um aviso novo ou agravado"). CLAUDE.md updated. Kept per concelho rather
+  than per district (the data is per concelho; alerting Beja because
+  Mértola is dry would be noise). No migration: `subscribers.extra` stays
+  but is unused; old `ext:` buttons open `/listar`.
 
 ## Done
 
+- [x] `/extra` removed: low-humidity alerts go to every subscriber in the warning format (`MatchAlerts` → `Matched`, `notify.Current` for /avisos), store opt-in functions and disclaimer removed, docs + CLAUDE.md, E2E against a fake Bot API
 - [x] Extra alerts: low humidity only (heat/cold removed), mixed into the site's warning list and map per district and day (`alertsAsWarnings`), separate section and picker removed, forecast mock dries Beja/Évora/Faro/Setúbal/Santarém, docs + CLAUDE.md rule updated, 24 JS tests
 - [x] Extra alerts on the site only for a chosen concelho (superseded 2026-11-09) (search box in the section, shared `<datalist>` with the subscribe card), 27 JS tests
 - [x] Madeira and the Azores removed: 18 areas, 278 concelhos and forecast points, feed filter, `Region`/per-area timezones gone (Lisbon time everywhere), bot menu straight to districts, mainland-only `map.svg` (306×600, regenerated with `tools/mkmap`), docs. Replaces the earlier one-frame-at-a-time map view.
@@ -310,3 +327,20 @@ builds and runs. The code is on GitHub (private repo
   emergência ligue 112" removed from the footer and the bot's help (which
   now opens with "Alertas Meteorológicos no Telegram");
   the area menu's first option reads "Portugal".
+
+### 2026-11-12
+- Telegram texts: wrote a local review sheet for the owner
+  (`implementation-docs/bot-texts.md`, git-ignored): every user-visible
+  text, where it is, current wording, a column for the new one. Waiting
+  for the owner's wording; then apply and update the tests.
+- Removed `/extra` (see Decisions log). Verified with `go test -race`, the
+  JS tests, and an end-to-end run: mock server + a fake Bot API that sends
+  "/start beja" and logs every message. The subscriber got "4 novos avisos"
+  with Beja's humidity alerts in the warning format, no disclaimer; the
+  token never appeared in the log.
+- Owner's first text edits applied (B1 title without "no Telegram.", B2
+  without the Sintra example, C1 "Escolha o distrito:", C5 "Escreva mais
+  letras do nome completo"). The owner edits the "Current text" column of
+  bot-texts.md directly; `bot-texts.orig.md` is the baseline to diff against
+  (refresh it after applying each round).
+- STOP POINT: branch `alerts-like-warnings`, not committed yet.

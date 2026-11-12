@@ -35,10 +35,10 @@ type Snapshots interface {
 	Snapshot() (warnings.Snapshot, bool)
 }
 
-// AlertSnapshots gives the bot the current extra alerts and their rules.
+// AlertSnapshots gives the bot the site's own current alerts (low humidity),
+// shown together with IPMA's warnings.
 type AlertSnapshots interface {
 	Snapshot() (forecast.Snapshot, bool)
-	Rules() []forecast.Rule
 }
 
 // Bot handles Telegram updates.
@@ -46,24 +46,23 @@ type Bot struct {
 	api       API
 	store     *store.Store
 	snaps     Snapshots
-	alerts    AlertSnapshots // nil when extra alerts are turned off
+	alerts    AlertSnapshots // nil when the site's alerts are turned off (FORECAST_INTERVAL=off)
 	publicURL string
 }
 
 // New returns a Bot; call Run to start receiving updates. alerts may be
-// nil, which turns /extra off.
+// nil: then only IPMA's warnings are shown.
 func New(api API, st *store.Store, snaps Snapshots, alerts AlertSnapshots, publicURL string) *Bot {
 	return &Bot{api: api, store: st, snaps: snaps, alerts: alerts, publicURL: publicURL}
 }
 
 // Commands is the "/" menu published to Telegram, in display order.
 var (
-	CommandOrder = []string{"subscrever", "listar", "avisos", "extra", "parar", "ajuda"}
+	CommandOrder = []string{"subscrever", "listar", "avisos", "parar", "ajuda"}
 	Commands     = map[string]string{
 		"subscrever": "Escolher um concelho",
 		"listar":     "Ver e remover os seus concelhos",
 		"avisos":     "Avisos atuais para os seus concelhos",
-		"extra":      "Alertas extra: humidade baixa",
 		"parar":      "Deixar de receber e apagar os seus dados",
 		"ajuda":      "Como funciona",
 	}
@@ -169,8 +168,6 @@ func (b *Bot) handleMessage(ctx context.Context, m *telegram.Message) error {
 		return b.showList(ctx, chat, 0)
 	case "/avisos":
 		return b.showCurrent(ctx, chat)
-	case "/extra":
-		return b.showExtra(ctx, chat, 0)
 	case "/parar":
 		return b.send(ctx, chat,
 			"Deixar de receber avisos e apagar os seus dados (todos os concelhos que segue)?",
@@ -195,7 +192,7 @@ func (b *Bot) handleCallback(ctx context.Context, q *telegram.CallbackQuery) err
 		err = b.showDistricts(ctx, chat, msg)
 	case "dis":
 		err = b.showConcelhos(ctx, chat, msg, arg)
-	case "list":
+	case "list", "ext": // "ext:…" buttons from the old /extra screen may still be in chats
 		err = b.showList(ctx, chat, msg)
 	case "sub":
 		if c, ok := ipma.ConcelhoByID(arg); ok {
@@ -214,23 +211,6 @@ func (b *Bot) handleCallback(ctx context.Context, q *telegram.CallbackQuery) err
 		if _, err = b.store.Unsubscribe(ctx, chat, arg); err == nil {
 			err = b.showList(ctx, chat, msg)
 			toast = "Removido"
-		}
-	case "ext":
-		on := arg == "on"
-		var ok bool
-		if b.alerts == nil {
-			err = b.showExtra(ctx, chat, msg)
-			break
-		}
-		if ok, err = b.store.SetExtra(ctx, chat, on); err != nil {
-			break
-		}
-		if err = b.showExtra(ctx, chat, msg); err == nil && ok {
-			toast = "Alertas extra desligados"
-			if on {
-				toast = "Alertas extra ligados"
-				err = b.sendCurrentExtra(ctx, chat, nil, "Sem alertas extra para os seus concelhos neste momento.")
-			}
 		}
 	case "stop":
 		if arg == "yes" {
@@ -252,17 +232,13 @@ func (b *Bot) handleCallback(ctx context.Context, q *telegram.CallbackQuery) err
 
 func (b *Bot) helpText() string {
 	var s strings.Builder
-	s.WriteString("<b>Alertas Meteorológicos</b> no Telegram.\n\n")
-	s.WriteString("Escreva o nome do seu concelho (por exemplo, <i>Sintra</i>) ou use:\n")
+	s.WriteString("<b>Alertas Meteorológicos</b>\n\n")
+	s.WriteString("Escreva o nome do seu concelho ou use:\n")
 	for _, c := range CommandOrder {
 		fmt.Fprintf(&s, "/%s — %s\n", c, Commands[c])
 	}
-	s.WriteString("\nRecebe uma mensagem quando o IPMA emite um aviso novo ou agrava um aviso, ")
-	s.WriteString("para o distrito do seu concelho (só Portugal continental).\n\n")
-	if b.alerts != nil {
-		s.WriteString("Também pode ligar /extra: alertas do próprio site para humidade baixa, ")
-		s.WriteString("calculados com a previsão do IPMA para cada concelho (não são avisos do IPMA).\n\n")
-	}
+	s.WriteString("\nRecebe uma mensagem quando há um aviso novo ou agravado para o seu concelho ")
+	s.WriteString("(só Portugal continental).\n\n")
 	s.WriteString("Privacidade: guardamos só o identificador desta conversa e os concelhos escolhidos. /parar apaga tudo.\n\n")
 	s.WriteString("Dados: IPMA.")
 	if b.publicURL != "" {
@@ -276,7 +252,7 @@ func (b *Bot) showDistricts(ctx context.Context, chat int64, msg int) error {
 	for _, d := range districts {
 		buttons = append(buttons, button(d.name, "dis:"+d.slug))
 	}
-	return b.show(ctx, chat, msg, "Escolha o distrito do seu concelho:", keyboard(grid(buttons, 3)...))
+	return b.show(ctx, chat, msg, "Escolha o distrito:", keyboard(grid(buttons, 3)...))
 }
 
 func (b *Bot) showConcelhos(ctx context.Context, chat int64, msg int, districtSlug string) error {
@@ -302,7 +278,7 @@ func (b *Bot) search(ctx context.Context, chat int64, query string) error {
 	case len(found) == 0:
 		return b.send(ctx, chat, fmt.Sprintf("Não encontrei nenhum concelho com «%s».\n\nUse /subscrever para escolher numa lista.", q), nil)
 	case len(found) > maxSearchButtons:
-		return b.send(ctx, chat, fmt.Sprintf("Há %d concelhos com «%s». Escreva mais do nome, ou use /subscrever para escolher numa lista.", len(found), q), nil)
+		return b.send(ctx, chat, fmt.Sprintf("Há %d concelhos com «%s». Escreva mais letras do nome completo, ou use /subscrever para escolher numa lista.", len(found), q), nil)
 	}
 	var buttons []telegram.InlineKeyboardButton
 	for _, c := range found {
@@ -321,13 +297,6 @@ func (b *Bot) subscribe(ctx context.Context, chat int64, msg int, c ipma.Concelh
 	text := fmt.Sprintf("✅ Vai receber avisos para <b>%s</b>.\nNível mínimo: <b>%s</b>.\n\n"+
 		"ℹ️ O IPMA não emite avisos por concelho. Vai receber todos os avisos para: <i>%s</i>.",
 		html.EscapeString(c.Label), notify.MinLevelLabel(level), html.EscapeString(notify.AreasPhrase(c)))
-	extra, err := b.store.Extra(ctx, chat)
-	if err != nil {
-		return err
-	}
-	if b.alerts != nil && !extra {
-		text += "\n\n🏜️ Também quer alertas de humidade baixa para os seus concelhos? /extra"
-	}
 
 	var levels []telegram.InlineKeyboardButton
 	for _, l := range []ipma.Level{ipma.Yellow, ipma.Orange, ipma.Red} {
@@ -345,13 +314,7 @@ func (b *Bot) subscribe(ctx context.Context, chat int64, msg int, c ipma.Concelh
 		return nil
 	}
 	sub := []store.Subscription{{ChatID: chat, Concelho: c.ID, MinLevel: level}}
-	if err := b.sendCurrent(ctx, chat, sub, "<b>Avisos em vigor ou previstos</b>", ""); err != nil {
-		return err
-	}
-	if !extra {
-		return nil
-	}
-	return b.sendCurrentExtra(ctx, chat, sub, "")
+	return b.sendCurrent(ctx, chat, sub, "<b>Avisos em vigor ou previstos</b>", "")
 }
 
 func (b *Bot) showList(ctx context.Context, chat int64, msg int) error {
@@ -375,19 +338,6 @@ func (b *Bot) showList(ctx context.Context, chat int64, msg int) error {
 		fmt.Fprintf(&s, "• %s — %s\n", html.EscapeString(name), notify.MinLevelLabel(sub.MinLevel))
 		rows = append(rows, row(button("❌ Remover "+name, "del:"+sub.Concelho)))
 	}
-	if b.alerts != nil {
-		extra, err := b.store.Extra(ctx, chat)
-		if err != nil {
-			return err
-		}
-		if extra {
-			s.WriteString("\n🏜️ Alertas extra: <b>ligados</b>")
-			rows = append(rows, row(button("🔕 Desligar alertas extra", "ext:off")))
-		} else {
-			s.WriteString("\n🏜️ Alertas extra: desligados (/extra)")
-			rows = append(rows, row(button("🏜️ Ligar alertas extra", "ext:on")))
-		}
-	}
 	rows = append(rows, row(button("➕ Adicionar concelho", "menu")))
 	return b.show(ctx, chat, msg, s.String(), keyboard(rows...))
 }
@@ -400,89 +350,12 @@ func (b *Bot) showCurrent(ctx context.Context, chat int64) error {
 	if len(subs) == 0 {
 		return b.send(ctx, chat, "Ainda não segue nenhum concelho. Escreva o nome do seu concelho ou use /subscrever.", nil)
 	}
-	if err := b.sendCurrent(ctx, chat, subs, "<b>Avisos em vigor ou previstos para os seus concelhos</b>",
-		"Sem avisos para os seus concelhos neste momento. 🌤️"); err != nil {
-		return err
-	}
-	if extra, err := b.store.Extra(ctx, chat); err != nil || !extra {
-		return err
-	}
-	return b.sendCurrentExtra(ctx, chat, subs, "")
+	return b.sendCurrent(ctx, chat, subs, "<b>Avisos em vigor ou previstos para os seus concelhos</b>",
+		"Sem avisos para os seus concelhos neste momento. 🌤️")
 }
 
-// showExtra explains extra alerts, with a button to turn them on or off.
-func (b *Bot) showExtra(ctx context.Context, chat int64, msg int) error {
-	if b.alerts == nil {
-		return b.show(ctx, chat, msg, "Os alertas extra não estão disponíveis neste momento.", nil)
-	}
-	var s strings.Builder
-	s.WriteString("🏜️ <b>Alertas extra</b>\n")
-	s.WriteString("Além dos avisos do IPMA, este site calcula alertas próprios com a previsão hora a hora do IPMA ")
-	s.WriteString("para cada concelho (próximos 3 dias). <i>Não são avisos do IPMA.</i>\n\n")
-	for _, r := range b.alerts.Rules() {
-		fmt.Fprintf(&s, "• %s: %s\n", html.EscapeString(r.Name), html.EscapeString(notify.ThresholdsPhrase(r)))
-	}
-	s.WriteString("<i>(amarelo / laranja / vermelho)</i>\n\n")
-	s.WriteString("Recebe uma mensagem quando um dos seus concelhos atinge um nível num dia, e outra se o nível subir. ")
-	s.WriteString("Conta o nível mínimo escolhido para cada concelho.\n\n")
-
-	subs, err := b.store.Subscriptions(ctx, chat)
-	if err != nil {
-		return err
-	}
-	if len(subs) == 0 {
-		s.WriteString("Primeiro escolha um concelho: escreva o nome ou use /subscrever.")
-		return b.show(ctx, chat, msg, s.String(), keyboard(row(button("➕ Escolher concelho", "menu"))))
-	}
-	on, err := b.store.Extra(ctx, chat)
-	if err != nil {
-		return err
-	}
-	if on {
-		s.WriteString("Estado: <b>ligados</b> ✅")
-		return b.show(ctx, chat, msg, s.String(), keyboard(row(button("🔕 Desligar", "ext:off"), button("📋 Os meus concelhos", "list"))))
-	}
-	s.WriteString("Estado: <b>desligados</b>")
-	return b.show(ctx, chat, msg, s.String(), keyboard(row(button("🏜️ Ligar alertas extra", "ext:on"), button("📋 Os meus concelhos", "list"))))
-}
-
-// sendCurrentExtra sends the extra alerts already forecast for subs (all of
-// the chat's subscriptions when nil); when there are none it sends empty
-// (if not "").
-func (b *Bot) sendCurrentExtra(ctx context.Context, chat int64, subs []store.Subscription, empty string) error {
-	if b.alerts == nil {
-		return nil
-	}
-	if subs == nil {
-		var err error
-		if subs, err = b.store.Subscriptions(ctx, chat); err != nil {
-			return err
-		}
-	}
-	snap, ok := b.alerts.Snapshot()
-	var evs []forecast.Event
-	if ok {
-		evs = notify.CurrentAlerts(snap.Alerts, subs, chat)
-	}
-	if len(evs) == 0 {
-		if empty == "" {
-			return nil
-		}
-		if !ok {
-			empty = "Ainda estou a obter as previsões do IPMA. Os alertas extra chegam assim que estiverem prontos."
-		}
-		return b.send(ctx, chat, empty, nil)
-	}
-	for _, text := range notify.RenderAlerts("Alertas extra previstos", evs, snap.Rules, b.publicURL) {
-		if err := b.send(ctx, chat, text, nil); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// sendCurrent sends the snapshot's warnings that match subs; when there are
-// none it sends empty (if not "").
+// sendCurrent sends the warnings and the site's own alerts that match subs,
+// together; when there are none it sends empty (if not "").
 func (b *Bot) sendCurrent(ctx context.Context, chat int64, subs []store.Subscription, header, empty string) error {
 	snap, ok := b.snaps.Snapshot()
 	if !ok {
@@ -491,11 +364,14 @@ func (b *Bot) sendCurrent(ctx context.Context, chat int64, subs []store.Subscrip
 		}
 		return b.send(ctx, chat, "Ainda não consegui obter os avisos do IPMA. Tente daqui a uns minutos.", nil)
 	}
-	events := make([]warnings.Event, len(snap.Warnings))
-	for i, w := range snap.Warnings {
-		events[i] = warnings.Event{Kind: warnings.New, Warning: w}
+	var alerts []forecast.Alert
+	var rules []forecast.Rule
+	if b.alerts != nil {
+		if as, ok := b.alerts.Snapshot(); ok {
+			alerts, rules = as.Alerts, as.Rules
+		}
 	}
-	ms := notify.Match(events, subs)[chat]
+	ms := notify.Current(snap.Warnings, alerts, rules, subs, chat)
 	if len(ms) == 0 {
 		if empty == "" {
 			return nil

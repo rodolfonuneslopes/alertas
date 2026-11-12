@@ -2,7 +2,6 @@ package notify
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"slices"
 	"sync"
@@ -32,7 +31,7 @@ type Notifier struct {
 	gap       time.Duration
 	sleep     func(context.Context, time.Duration) error
 
-	// sending makes the warnings and extra-alert pipelines (separate
+	// sending makes the warnings and alerts pipelines (separate
 	// goroutines) take turns, so together they stay under Telegram's rate.
 	sending sync.Mutex
 }
@@ -76,10 +75,11 @@ func (n *Notifier) Process(ctx context.Context, snap warnings.Snapshot) error {
 	return n.store.SaveWarningState(ctx, snap.Warnings, snap.FetchedAt)
 }
 
-// ProcessAlerts does for extra alerts what Process does for warnings:
-// notify opted-in chats about alerts that are new or more severe, then
-// record them. The first sweep after a deploy finds only alerts already in
-// the state, so it doesn't repeat anything.
+// ProcessAlerts does for the site's own alerts what Process does for
+// warnings, and the same way: every subscriber whose concelho is affected
+// gets the new or more severe ones, in the same format; then they are
+// recorded. The first sweep after a deploy finds only alerts already in the
+// state, so it doesn't repeat anything.
 func (n *Notifier) ProcessAlerts(ctx context.Context, snap forecast.Snapshot) error {
 	prev, err := n.store.AlertState(ctx)
 	if err != nil {
@@ -87,16 +87,16 @@ func (n *Notifier) ProcessAlerts(ctx context.Context, snap forecast.Snapshot) er
 	}
 	events := forecast.Diff(prev, snap.Alerts)
 	if len(events) > 0 {
-		subs, err := n.store.ExtraSubscriptions(ctx)
+		subs, err := n.store.AllSubscriptions(ctx)
 		if err != nil {
 			return err
 		}
-		byChat := MatchAlerts(events, subs)
+		byChat := MatchAlerts(events, snap.Rules, subs)
 		if len(byChat) > 0 {
-			log.Printf("notify: %d new/escalated extra alerts, %d chats to notify", len(events), len(byChat))
+			log.Printf("notify: %d new/escalated alerts, %d chats to notify", len(events), len(byChat))
 			msgs := make(map[int64][]string, len(byChat))
-			for chat, evs := range byChat {
-				msgs[chat] = RenderAlerts(extraTitle(len(evs)), evs, snap.Rules, n.publicURL)
+			for chat, ms := range byChat {
+				msgs[chat] = Render(NotificationHeader(len(ms)), ms, n.publicURL)
 			}
 			if err := n.sendAll(ctx, msgs); err != nil {
 				return err
@@ -104,13 +104,6 @@ func (n *Notifier) ProcessAlerts(ctx context.Context, snap forecast.Snapshot) er
 		}
 	}
 	return n.store.SaveAlertState(ctx, snap.Alerts, snap.FetchedAt)
-}
-
-func extraTitle(n int) string {
-	if n == 1 {
-		return "Alerta extra"
-	}
-	return fmt.Sprintf("%d alertas extra", n)
 }
 
 // sendAll sends each chat its messages, in chat order.

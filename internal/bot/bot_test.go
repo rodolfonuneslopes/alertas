@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,7 +110,6 @@ type fakeAlerts struct {
 func (f *fakeAlerts) Snapshot() (forecast.Snapshot, bool) {
 	return forecast.Snapshot{Rules: forecast.DefaultRules, Alerts: f.alerts}, f.ok
 }
-func (f *fakeAlerts) Rules() []forecast.Rule { return forecast.DefaultRules }
 
 const chat = int64(1001)
 
@@ -205,7 +205,7 @@ func TestPlainTextSearch(t *testing.T) {
 	}
 
 	text(b, "private", "a") // matches far too many
-	if !strings.Contains(api.last(t).text, "Escreva mais do nome") {
+	if !strings.Contains(api.last(t).text, "Escreva mais letras do nome completo") {
 		t.Errorf("too-many reply: %s", api.last(t).text)
 	}
 	if len(subs(t, st)) != 1 {
@@ -390,86 +390,68 @@ func TestDistrictsIndex(t *testing.T) {
 	}
 }
 
-func TestExtraFlow(t *testing.T) {
-	b, api, st := newBot(t)
+// The site's own alerts (low humidity) are treated like IPMA's warnings:
+// no /extra opt-in, listed together, same format, never called IPMA's.
+func TestAlertsLikeWarnings(t *testing.T) {
 	now := time.Now()
+	fog := ipma.Warning{AreaID: "BJA", AreaName: "Beja", Type: "Nevoeiro", Level: ipma.Yellow,
+		Start: now.Add(-time.Hour), End: now.Add(time.Hour), Text: "Nevoeiro persistente."}
+	b, api, _ := newBot(t, fog)
 	b.alerts = &fakeAlerts{ok: true, alerts: []forecast.Alert{{
 		Concelho: "beja", Measure: forecast.Dry, Level: ipma.Orange, Value: 26.4,
 		Day: now.Format(time.DateOnly), Start: now, End: now.Add(2 * time.Hour),
 	}}}
 
-	text(b, "private", "/extra")
-	if got := api.last(t); !strings.Contains(got.text, "Primeiro escolha um concelho") || !strings.Contains(got.text, "≤ 40 / 30 / 20 %") {
-		t.Errorf("/extra without concelhos: %q", got.text)
+	if _, ok := Commands["extra"]; ok || slices.Contains(CommandOrder, "extra") {
+		t.Error("/extra must be gone from the command menu")
 	}
 
-	api.reset()
 	text(b, "private", "/start beja")
-	confirm := api.out[len(api.out)-1]
 	for _, m := range api.out {
-		if strings.Contains(m.text, "Vai receber avisos para") {
-			confirm = m
+		if strings.Contains(m.text, "/extra") {
+			t.Errorf("mentions /extra: %q", m.text)
 		}
 	}
-	if !strings.Contains(confirm.text, "/extra") {
-		t.Errorf("subscription confirmation should mention /extra: %q", confirm.text)
+	cur := api.last(t).text
+	if !strings.Contains(cur, "Avisos em vigor ou previstos") ||
+		!strings.Contains(cur, "🟠 <b>Aviso laranja · Humidade baixa</b>") || !strings.Contains(cur, "🟡 <b>Aviso amarelo · Nevoeiro</b>") ||
+		strings.Index(cur, "Humidade baixa") > strings.Index(cur, "Nevoeiro") {
+		t.Errorf("after subscribing, both in one list, most severe first: %q", cur)
 	}
-	for _, m := range api.out {
-		if strings.Contains(m.text, "Humidade baixa ·") {
-			t.Errorf("extra alert sent before opting in: %q", m.text)
-		}
-	}
-
-	api.reset()
-	text(b, "private", "/extra")
-	if got := api.last(t); got.buttons()["ext:on"] == "" || !strings.Contains(got.text, "desligados") {
-		t.Fatalf("/extra when off: %q %v", got.text, got.buttons())
-	}
-
-	api.reset()
-	press(b, "ext:on")
-	if on, _ := st.Extra(ctx, chat); !on {
-		t.Fatal("ext:on didn't save")
-	}
-	if len(api.out) != 2 || !strings.Contains(api.out[0].text, "ligados") || api.out[0].buttons()["ext:off"] == "" {
-		t.Fatalf("after ext:on: %+v", api.out)
-	}
-	if cur := api.out[1].text; !strings.Contains(cur, "Humidade baixa · laranja") || !strings.Contains(cur, "não são avisos do IPMA") {
-		t.Errorf("current extra alerts on opt-in: %q", cur)
+	if strings.Contains(cur, "não são avisos") {
+		t.Errorf("no disclaimer any more: %q", cur)
 	}
 
 	api.reset()
 	text(b, "private", "/avisos")
-	if got := api.last(t); !strings.Contains(got.text, "Humidade baixa · laranja") {
-		t.Errorf("/avisos should include extra alerts when on: %q", got.text)
+	if got := api.last(t).text; !strings.Contains(got, "Aviso laranja · Humidade baixa") || !strings.Contains(got, "Aviso amarelo · Nevoeiro") {
+		t.Errorf("/avisos: %q", got)
 	}
 
 	api.reset()
 	text(b, "private", "/listar")
-	if got := api.last(t); !strings.Contains(got.text, "Alertas extra: <b>ligados</b>") || got.buttons()["ext:off"] == "" {
-		t.Errorf("/listar: %q %v", got.text, got.buttons())
+	if got := api.last(t); strings.Contains(got.text, "extra") || got.buttons()["ext:on"] != "" || got.buttons()["ext:off"] != "" {
+		t.Errorf("/listar has no opt-in any more: %q %v", got.text, got.buttons())
 	}
-	press(b, "ext:off")
-	if on, _ := st.Extra(ctx, chat); on {
-		t.Error("ext:off didn't save")
+
+	text(b, "private", "/extra")
+	if !strings.Contains(api.last(t).text, "Não conheço esse comando") {
+		t.Errorf("/extra: %q", api.last(t).text)
+	}
+
+	// A button from the old /extra screen, still in a chat, opens the list.
+	api.reset()
+	press(b, "ext:on")
+	if got := api.last(t); got.edit != 77 || !strings.Contains(got.text, "Os seus concelhos") {
+		t.Errorf("old ext:on button: %+v", got)
 	}
 }
 
-func TestExtraWhenTurnedOff(t *testing.T) {
-	b, api, _ := newBot(t)
-	b.alerts = nil
-	text(b, "private", "/start beja")
-	for _, m := range api.out {
-		if strings.Contains(m.text, "/extra") {
-			t.Errorf("mentions /extra although it's off: %q", m.text)
-		}
-	}
-	text(b, "private", "/extra")
-	if got := api.last(t); !strings.Contains(got.text, "não estão disponíveis") {
-		t.Errorf("/extra when off: %q", got.text)
-	}
-	press(b, "ext:on")
-	if got := api.last(t); !strings.Contains(got.text, "não estão disponíveis") {
-		t.Errorf("ext:on when off: %q", got.text)
+func TestAlertsTurnedOff(t *testing.T) {
+	b, api, _ := newBot(t, lsbWarning())
+	b.alerts = nil // FORECAST_INTERVAL=off: only IPMA's warnings
+	text(b, "private", "/start sintra")
+	if got := api.last(t).text; !strings.Contains(got, "Vento") {
+		t.Errorf("warnings still shown without the site's alerts: %q", got)
 	}
 }

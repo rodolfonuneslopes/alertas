@@ -21,8 +21,8 @@ upstream API on the browser's behalf.
 - **Period selector**: warnings in force now, starting in the next 24h, or everything IPMA has issued (about 3 days ahead).
 - **Map**: the 18 mainland districts, coloured by the highest warning level in the selected period. Click (or Tab + Enter) a district to filter the list; click it again to clear.
 - **Area filter**: the 18 districts. Times are shown in Lisbon time.
-- **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when IPMA issues or escalates a warning for that area. See [Telegram subscriptions](#telegram-subscriptions).
-- **Low-humidity alerts**: the site's own thresholds, applied to IPMA's hourly forecast for every concelho (IPMA has no humidity warning). Listed and mapped together with IPMA's warnings, one card per district and day, and, on request, sent in Telegram. See [Extra alerts](#extra-alerts).
+- **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when a warning is issued or escalated for it. See [Telegram subscriptions](#telegram-subscriptions).
+- **Low-humidity alerts**: the site's own thresholds, applied to IPMA's hourly forecast for every concelho (IPMA has no humidity warning). Treated exactly like IPMA's warnings: listed and mapped together on the site (one card per district and day), and sent to Telegram subscribers in the same format. See [Extra alerts](#extra-alerts).
 - **Good API citizenship**: a background poller fetches the feed every 5 minutes, whatever the traffic. Page views never reach IPMA.
 - **Mock mode**: `IPMA_MOCK=true` serves `testdata/mock.json`, re-read on every poll and with relative times (`"now+3h"`).
 - **Hardened by default**: CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS, and server timeouts.
@@ -41,8 +41,8 @@ make map NE_ADMIN1=path/to/ne_10m_admin_1_states_provinces.geojson
 IPMA issues warnings per district, not per concelho. People still pick their **concelho**. Each of the 278 mainland concelhos maps to its district's warning area (`internal/ipma/concelhos.go`, from INE/DGT CAOP data), and the bot says which district that is.
 
 - **Subscribing:** use the site's "Receber avisos no Telegram" card, which deep-links to `t.me/<bot>?start=<concelho>`. Or talk to the bot directly: type a concelho's name, or use `/subscrever` for district → concelho menus.
-- **Commands:** `/listar` (see and remove concelhos), `/avisos` (current warnings for your concelhos), `/extra` (turn extra alerts on or off), `/parar` (delete all your data), `/ajuda`.
-- **What triggers a message:** a new warning at or above your level, or a warning escalated to a higher level. Downgrades and text edits don't. Each chat gets one message per poll, listing every new warning.
+- **Commands:** `/listar` (see and remove concelhos), `/avisos` (current warnings for your concelhos, low humidity included), `/parar` (delete all your data), `/ajuda`.
+- **What triggers a message:** a new warning at or above your level, or a warning escalated to a higher level. Downgrades and text edits don't. Each chat gets one message per poll, listing every new warning. Low-humidity alerts come the same way (see below).
 - **Duplicates:** the warnings already notified are stored in SQLite, so a restart doesn't repeat them.
 - **Privacy:** only the Telegram chat id and the chosen concelhos are stored. A chat that blocks the bot is removed automatically.
 
@@ -61,7 +61,7 @@ Besides IPMA's warnings, the site computes its **own alerts** for low relative h
 - **One alert per concelho, measure and local day**, at the highest level reached in hours that haven't passed yet, with the most extreme value and the hours involved.
 - **Data:** `api.ipma.pt/public-data/forecast/aggregate/<location>.json`, the file ipma.pt's own pages use. It is **undocumented**: if it changes, the extra alerts stop and IPMA warnings carry on. Each concelho uses its seat's forecast point (`internal/forecast/locations_data.go`).
 - **Load on IPMA:** one sweep every `FORECAST_INTERVAL` (3h): 278 requests, one per second, with `If-None-Match` / `If-Modified-Since` so unchanged files come back as `304`. About 2,200 small requests a day. A sweep stops after 5 failures in a row and retries with backoff.
-- **Telegram:** off by default; `/extra` turns it on for the chat's concelhos, with each subscription's minimum level. A message is sent when a concelho first reaches a level on a day, and again only if the level goes up (forecast wobbles stay quiet). These messages say "não são avisos do IPMA".
+- **Telegram:** every subscriber gets them for the concelhos they follow (an alert is for one concelho, unlike IPMA's district-wide warnings), at or above each subscription's minimum level, in the same format as IPMA's warnings ("Aviso laranja · Humidade baixa"). A message is sent when a concelho first reaches a level on a day, and again only if the level goes up (forecast wobbles stay quiet).
 - **Thresholds** live in `forecast.DefaultRules`; `RULES_FILE` overrides them without a release.
 
 ## Getting started

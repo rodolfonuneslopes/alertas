@@ -156,35 +156,6 @@ func TestReopenKeepsDataAndSkipsMigrations(t *testing.T) {
 	}
 }
 
-func TestExtra(t *testing.T) {
-	s, _ := open(t)
-	if ok, err := s.SetExtra(ctx, 1, true); err != nil || ok {
-		t.Fatalf("a chat with no concelhos can't opt in: %v, %v", ok, err)
-	}
-	must(t, s.Subscribe(ctx, 1, "beja", ipma.Yellow))
-	must(t, s.Subscribe(ctx, 1, "serpa", ipma.Orange))
-	must(t, s.Subscribe(ctx, 2, "beja", ipma.Yellow))
-	if on, _ := s.Extra(ctx, 1); on {
-		t.Error("extra alerts must be off by default")
-	}
-	if ok, err := s.SetExtra(ctx, 1, true); err != nil || !ok {
-		t.Fatalf("SetExtra: %v, %v", ok, err)
-	}
-	if on, _ := s.Extra(ctx, 1); !on {
-		t.Error("extra not saved")
-	}
-	subs, err := s.ExtraSubscriptions(ctx)
-	must(t, err)
-	if len(subs) != 2 || subs[0].Concelho != "beja" || subs[1].Concelho != "serpa" || subs[1].MinLevel != ipma.Orange {
-		t.Errorf("only chat 1's subscriptions expected: %+v", subs)
-	}
-	// Re-subscribing keeps the choice.
-	must(t, s.Subscribe(ctx, 1, "moura", ipma.Yellow))
-	if on, _ := s.Extra(ctx, 1); !on {
-		t.Error("subscribing again reset extra")
-	}
-}
-
 func TestAlertState(t *testing.T) {
 	s, _ := open(t)
 	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
@@ -235,9 +206,6 @@ func TestMigrateFromVersion1(t *testing.T) {
 	defer s.Close()
 	if subs, _ := s.Subscriptions(ctx, 7); len(subs) != 1 {
 		t.Errorf("subscription lost in upgrade: %+v", subs)
-	}
-	if on, err := s.Extra(ctx, 7); err != nil || on {
-		t.Errorf("existing chats must start with extra off: %v, %v", on, err)
 	}
 	if _, err := s.AlertState(ctx); err != nil {
 		t.Errorf("alert_state missing after upgrade: %v", err)

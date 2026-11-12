@@ -71,10 +71,13 @@ test/frontend/       node --test suites for logic.js
   **low humidity only**: IPMA has no warning for it. Don't add heat or cold
   extra alerts: IPMA's Tempo Quente / Tempo Frio warnings cover those, with
   per-district thresholds the owner's would contradict.
-- On the website, extra alerts are listed and mapped together with IPMA's
-  warnings, with no "not IPMA" label: the footer credits IPMA as the data
-  source. Telegram `/extra` messages keep their "não são avisos do IPMA"
-  note, since a chat has no footer.
+- Extra alerts are treated **exactly like IPMA's warnings**, on the site
+  and in Telegram: same lists, map and message format, sent to every
+  subscriber (no opt-in, no `/extra`), no "not IPMA" label (the site's
+  footer credits IPMA as the data source).
+- Treating them alike doesn't make them IPMA's: a text that can cover the
+  site's own alerts must not attribute them to IPMA (e.g. "novos avisos",
+  not "novos avisos do IPMA").
 - Send the identifiable User-Agent. Back off on errors, never retry-storm.
 - Unit tests never touch the network: use `testdata/` and `httptest`.
 

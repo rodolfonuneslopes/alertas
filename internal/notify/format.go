@@ -203,5 +203,6 @@ func NotificationHeader(n int) string {
 	if n == 1 {
 		return ""
 	}
-	return fmt.Sprintf("<b>%d novos avisos do IPMA</b>", n)
+	// Not "do IPMA": the list can include the site's own alerts.
+	return fmt.Sprintf("<b>%d novos avisos</b>", n)
 }

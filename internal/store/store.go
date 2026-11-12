@@ -44,8 +44,10 @@ var migrations = []string{
 		k TEXT PRIMARY KEY,
 		v TEXT NOT NULL
 	);`,
-	// 2: extra alerts (the site's own thresholds; low humidity only since 2026-11-09), opt-in
-	// per chat, and the ones already notified.
+	// 2: the site's own alerts (low humidity only since 2026-11-09): an opt-in
+	// flag per chat, and the ones already notified. The opt-in (/extra) was
+	// dropped on 2026-11-12; every subscriber gets them, so subscribers.extra
+	// is no longer read. Applied migrations never change, so it stays.
 	`ALTER TABLE subscribers ADD COLUMN extra INTEGER NOT NULL DEFAULT 0;
 	CREATE TABLE alert_state (
 		key      TEXT PRIMARY KEY,
@@ -204,34 +206,6 @@ func (s *Store) querySubs(ctx context.Context, query string, args ...any) ([]Sub
 		out = append(out, sub)
 	}
 	return out, rows.Err()
-}
-
-// ExtraSubscriptions returns the subscriptions of chats that opted in to
-// extra alerts.
-func (s *Store) ExtraSubscriptions(ctx context.Context) ([]Subscription, error) {
-	return s.querySubs(ctx, `SELECT s.chat_id, s.concelho, s.min_level FROM subscriptions s
-		JOIN subscribers c ON c.chat_id = s.chat_id WHERE c.extra = 1 ORDER BY s.chat_id, s.rowid`)
-}
-
-// SetExtra turns extra alerts on or off for a chat. It reports false when
-// the chat follows no concelho (there is nothing to attach the choice to).
-func (s *Store) SetExtra(ctx context.Context, chatID int64, on bool) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE subscribers SET extra = ? WHERE chat_id = ?`, on, chatID)
-	if err != nil {
-		return false, fmt.Errorf("set extra: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
-}
-
-// Extra reports whether a chat receives extra alerts.
-func (s *Store) Extra(ctx context.Context, chatID int64) (bool, error) {
-	var on bool
-	err := s.db.QueryRowContext(ctx, `SELECT extra FROM subscribers WHERE chat_id = ?`, chatID).Scan(&on)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return on, err
 }
 
 // CountChats returns how many chats are subscribed (for logs).

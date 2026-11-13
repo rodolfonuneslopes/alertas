@@ -6,8 +6,8 @@
 import {
   filterByWindow, filterByArea, parseAreaIds, groupByLevel, maxLevelByArea,
   levelForAreas, typeIcon, formatWindow, TIME_ZONE, LEVELS, esc,
-  concelhoKey, alertsAsWarnings,
-} from './logic.js?v=6';
+  alertsAsWarnings,
+} from './logic.js?v=7';
 
 const MAP_URL = 'map.svg?v=3';
 
@@ -17,10 +17,7 @@ const updatedEl = document.getElementById('updated');
 const statusEl = document.getElementById('status');
 const warningsEl = document.getElementById('warnings');
 const mapEl = document.getElementById('map');
-const subscribeEl = document.getElementById('subscribe');
-const concelhoEl = document.getElementById('concelho');
 const subscribeLinkEl = document.getElementById('subscribe-link');
-const subscribeHintEl = document.getElementById('subscribe-hint');
 
 const REFRESH_INTERVAL = 60_000;
 
@@ -30,7 +27,6 @@ let snapshot = { fetchedAt: null, warnings: [] };
 // loaded they are listed and mapped together with IPMA's warnings.
 let extra = null;
 let concelhoById = new Map();
-let concelhoByKey = new Map(); // concelhoKey(label) → concelho
 let areaNames = {}; // area id → name, from /api/areas
 let selectedWindow = loadPref('window', 'now');
 let refreshTimer = null;
@@ -40,15 +36,12 @@ let mapShapes = [];
 // the 60s re-render doesn't undo their choice.
 const groupOpen = new Map();
 
-// /api/concelhos feeds the subscribe card's <datalist> of names and tells
-// which district each of the site's own alerts belongs to.
+// /api/concelhos tells which district each of the site's own alerts
+// belongs to.
 let concelhosPromise = null;
 function loadConcelhos() {
   concelhosPromise ??= fetchJSON('/api/concelhos').then(list => {
     concelhoById = new Map(list.map(c => [c.id, c]));
-    concelhoByKey = new Map(list.map(c => [concelhoKey(c.label), c]));
-    const datalist = document.getElementById('concelhos');
-    for (const c of list) addOption(datalist, c.label, '');
     return list;
   });
   return concelhosPromise;
@@ -87,28 +80,13 @@ async function loadAreas() {
   setArea(fromURL ?? loadPref('area', ''));
 }
 
-// The subscribe card only appears when the server has a Telegram bot.
+// The subscribe button only appears when the server has a Telegram bot. It
+// opens the bot, which asks for the concelho.
 async function loadSubscribe() {
   const { telegramBot } = await fetchJSON('/api/config');
   if (!telegramBot) return;
-  await loadConcelhos();
-  // Same wording as the bot: "distrito de Lisboa".
-  const areaNames = Object.fromEntries([...areaEl.options].filter(o => o.value).map(o => [
-    o.value, `distrito de ${o.textContent}`,
-  ]));
-  const base = `https://t.me/${encodeURIComponent(telegramBot)}`;
-  const defaultHint = subscribeHintEl.textContent;
-  const update = () => {
-    const c = concelhoByKey.get(concelhoKey(concelhoEl.value));
-    // Deep link: the bot subscribes to the concelho straight away.
-    subscribeLinkEl.href = c ? `${base}?start=${encodeURIComponent(c.id)}` : base;
-    subscribeHintEl.textContent = c
-      ? `${c.label}: vai receber os avisos para ${c.areas.map(a => areaNames[a] ?? a).join(' e ')}.`
-      : defaultHint;
-  };
-  concelhoEl.addEventListener('input', update);
-  update();
-  subscribeEl.hidden = false;
+  subscribeLinkEl.href = `https://t.me/${encodeURIComponent(telegramBot)}`;
+  subscribeLinkEl.hidden = false;
 }
 
 function setArea(value) {

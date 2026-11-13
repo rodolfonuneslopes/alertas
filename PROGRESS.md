@@ -228,9 +228,16 @@ builds and runs. The code is on GitHub (private repo
   than per district (the data is per concelho; alerting Beja because
   Mértola is dry would be noise). No migration: `subscribers.extra` stays
   but is unused; old `ext:` buttons open `/listar`.
+- 2026-11-13: the site's Telegram card (concelho box with deep link,
+  hints, privacy note) replaced by one "Subscrever (Telegram)" button right
+  under the title (owner's request: too big, wrong place, too many
+  elements). It opens `t.me/<bot>`; the bot asks for the concelho. The
+  `?start=<concelho>` deep link still works in the bot but the site no
+  longer builds it. The privacy note lives on in the bot's help.
 
 ## Done
 
+- [x] Site: Telegram card replaced by a "Subscrever (Telegram)" button under the title (hidden without a bot); `concelhoKey` and the concelho datalist removed
 - [x] `/extra` removed: low-humidity alerts go to every subscriber in the warning format (`MatchAlerts` → `Matched`, `notify.Current` for /avisos), store opt-in functions and disclaimer removed, docs + CLAUDE.md, E2E against a fake Bot API
 - [x] Extra alerts: low humidity only (heat/cold removed), mixed into the site's warning list and map per district and day (`alertsAsWarnings`), separate section and picker removed, forecast mock dries Beja/Évora/Faro/Setúbal/Santarém, docs + CLAUDE.md rule updated, 24 JS tests
 - [x] Extra alerts on the site only for a chosen concelho (superseded 2026-11-09) (search box in the section, shared `<datalist>` with the subscribe card), 27 JS tests
@@ -343,4 +350,12 @@ builds and runs. The code is on GitHub (private repo
   letras do nome completo"). The owner edits the "Current text" column of
   bot-texts.md directly; `bot-texts.orig.md` is the baseline to diff against
   (refresh it after applying each round).
-- STOP POINT: branch `alerts-like-warnings`, not committed yet.
+- Merged as PR #3.
+
+### 2026-11-13
+- Subscribe card → one button under the title. Dead-end worth knowing:
+  Pico gives every `nav li` a zero-width `::before` (float trick) and nav
+  buttons negative margins; in a vertical title+button stack they added an
+  empty line and pulled the button up. Fixed in styles.css
+  (`header .brand::before { content: none }`, margin reset). Verified with
+  headless screenshots (desktop, 390 px phone) and a CDP measurement.

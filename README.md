@@ -40,13 +40,13 @@ make map NE_ADMIN1=path/to/ne_10m_admin_1_states_provinces.geojson
 
 IPMA issues warnings per district, not per concelho. People still pick their **concelho**. Each of the 278 mainland concelhos maps to its district's warning area (`internal/ipma/concelhos.go`, from INE/DGT CAOP data), and the bot says which district that is.
 
-- **Subscribing:** use the site's "Receber avisos no Telegram" card, which deep-links to `t.me/<bot>?start=<concelho>`. Or talk to the bot directly: type a concelho's name, or use `/subscrever` for district → concelho menus.
+- **Subscribing:** the "Subscrever (Telegram)" button under the site's title opens the bot (`t.me/<bot>`); there you type a concelho's name, or use `/subscrever` for district → concelho menus. A link like `t.me/<bot>?start=<concelho>` still subscribes straight to that concelho.
 - **Commands:** `/listar` (see and remove concelhos), `/avisos` (current warnings for your concelhos, low humidity included), `/parar` (delete all your data), `/ajuda`.
 - **What triggers a message:** a new warning at or above your level, or a warning escalated to a higher level. Downgrades and text edits don't. Each chat gets one message per poll, listing every new warning. Low-humidity alerts come the same way (see below).
 - **Duplicates:** the warnings already notified are stored in SQLite, so a restart doesn't repeat them.
 - **Privacy:** only the Telegram chat id and the chosen concelhos are stored. A chat that blocks the bot is removed automatically.
 
-To enable it, create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `TELEGRAM_BOT_TOKEN`. Without a token the site works as before and the card is hidden. Run **one instance only**: Telegram allows a single `getUpdates` consumer per bot, and SQLite wants a single writer.
+To enable it, create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `TELEGRAM_BOT_TOKEN`. Without a token the site works as before and the button is hidden. Run **one instance only**: Telegram allows a single `getUpdates` consumer per bot, and SQLite wants a single writer.
 
 ## Extra alerts
 

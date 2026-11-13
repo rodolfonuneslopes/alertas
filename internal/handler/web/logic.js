@@ -141,11 +141,6 @@ export function formatNumber(v) {
   return String(Math.round(v * 10) / 10).replace('.', ',');
 }
 
-// Key for matching a typed concelho name: case and surrounding spaces ignored.
-export function concelhoKey(label) {
-  return label.trim().toLocaleLowerCase('pt');
-}
-
 // Turns /api/alerts into warning-shaped entries so they share the list and
 // the map with IPMA's warnings. IPMA warns per district, so concelho alerts
 // are merged per district, measure and day: the highest level, the hours

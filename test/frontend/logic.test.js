@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   filterByWindow, filterByArea, sortWarnings, groupByLevel, maxLevelByArea,
   formatWindow, TIME_ZONE, typeIcon, levelRank, levelForAreas, esc,
-  formatNumber, concelhoKey, alertsAsWarnings,
+  formatNumber, alertsAsWarnings,
 } from '../../internal/handler/web/logic.js';
 
 const NOW = new Date('2026-11-06T12:00:00Z');
@@ -147,11 +147,6 @@ test('formatNumber uses a decimal comma', () => {
   assert.equal(formatNumber(38.5), '38,5');
   assert.equal(formatNumber(40), '40');
   assert.equal(formatNumber(-2.25), '-2,2');
-});
-
-test('concelhoKey ignores case and surrounding spaces', () => {
-  assert.equal(concelhoKey('  Évora '), concelhoKey('ÉVORA'));
-  assert.notEqual(concelhoKey('Évora'), concelhoKey('Evora'));
 });
 
 test('alertsAsWarnings merges concelhos into one warning per district and day', () => {

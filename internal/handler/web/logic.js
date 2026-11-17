@@ -31,10 +31,11 @@ export function typeIcon(type) {
 
 const HOUR = 3_600_000;
 
-// Time windows offered by the UI. A warning is in a window when it overlaps
-// it; warnings that have already ended are never shown.
+// The periods the site offers: what is in force now, plus what starts in
+// the next 24 hours, or everything IPMA has issued (up to ~3 days ahead).
+// A warning drops out of every period once it ends.
 export const WINDOWS = {
-  now: 0,          // active at this moment
+  now: 0,           // active at this moment
   '24h': 24 * HOUR, // active now or starting within 24h
   all: Infinity,    // everything IPMA has issued (~3 days ahead)
 };
@@ -48,6 +49,26 @@ export function filterByWindow(warnings, window, now) {
     if (end <= t) return false;
     return span === 0 ? start <= t : start < t + span;
   });
+}
+
+// Highest level among warnings, or undefined when there are none.
+export function highestLevel(warnings) {
+  let best;
+  for (const w of warnings) {
+    if (levelRank(w.level) > levelRank(best)) best = w.level;
+  }
+  return best;
+}
+
+// The colour of each period button: the highest level among the warnings
+// that period would list for the chosen area(s) (empty: the whole
+// country), or 'none' when it would list nothing (owner, 2026-11-16).
+export function periodLevels(warnings, areaIds, now) {
+  const out = {};
+  for (const window of Object.keys(WINDOWS)) {
+    out[window] = highestLevel(filterByArea(filterByWindow(warnings, window, now), areaIds)) ?? 'none';
+  }
+  return out;
 }
 
 // areaIds is a space-separated list of IPMA area codes (usually one, e.g.

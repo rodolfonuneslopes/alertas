@@ -4,10 +4,10 @@
 // ?v= here whenever logic.js or map.svg changes, and the ?v= on app.js in
 // index.html whenever this file changes.
 import {
-  filterByWindow, filterByArea, parseAreaIds, groupByLevel, maxLevelByArea,
+  filterByWindow, filterByArea, parseAreaIds, periodLevels, groupByLevel, maxLevelByArea,
   levelForAreas, typeIcon, formatWindow, TIME_ZONE, LEVELS, esc,
   alertsAsWarnings,
-} from './logic.js?v=7';
+} from './logic.js?v=10';
 
 const MAP_URL = 'map.svg?v=3';
 
@@ -15,6 +15,7 @@ const areaEl = document.getElementById('area');
 const windowEl = document.getElementById('window');
 const updatedEl = document.getElementById('updated');
 const statusEl = document.getElementById('status');
+const scopeEl = document.getElementById('scope');
 const warningsEl = document.getElementById('warnings');
 const mapEl = document.getElementById('map');
 const subscribeLinkEl = document.getElementById('subscribe-link');
@@ -28,9 +29,10 @@ let snapshot = { fetchedAt: null, warnings: [] };
 let extra = null;
 let concelhoById = new Map();
 let areaNames = {}; // area id → name, from /api/areas
-let selectedWindow = loadPref('window', 'now');
 let refreshTimer = null;
 let mapShapes = [];
+
+let selectedWindow = loadPref('window', 'now');
 
 // Groups are open by default; this remembers the ones the user toggled, so
 // the 60s re-render doesn't undo their choice.
@@ -114,10 +116,24 @@ async function loadMap() {
   }
 }
 
-// Clicking a shape filters the list to it; clicking it again clears the filter.
+// Clicking a shape filters the list to it; clicking it again clears the
+// filter. Selecting also brings the district's warnings into view.
 function selectShape(shape) {
-  setArea(areaEl.value === shape.dataset.areas ? '' : shape.dataset.areas);
+  const selecting = areaEl.value !== shape.dataset.areas;
+  setArea(selecting ? shape.dataset.areas : '');
   render();
+  if (selecting) showList();
+}
+
+// On narrow screens the list is below the map and the menu, out of sight,
+// so a tap on the map seemed to only highlight the district (owner). Scroll
+// its heading to the top. On wide screens the list is beside the map and
+// its heading usually already in the upper half: nothing moves then.
+function showList() {
+  const top = scopeEl.getBoundingClientRect().top;
+  if (top >= 0 && top <= window.innerHeight / 2) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  scopeEl.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
 
 function renderMap(windowed) {
@@ -136,18 +152,28 @@ function renderMap(windowed) {
   }
 }
 
-function renderWindowButtons() {
-  for (const btn of windowEl.querySelectorAll('button')) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.window === selectedWindow));
-  }
-}
-
 function renderUpdated() {
   if (!snapshot.fetchedAt) { updatedEl.textContent = ''; return; }
   const t = new Intl.DateTimeFormat('pt-PT', {
     hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE,
   }).format(new Date(snapshot.fetchedAt));
   updatedEl.textContent = `Atualizado às ${t}`;
+}
+
+// Each period button is coloured by the highest level it would show (for
+// the chosen district, or the whole country), green when it would show
+// nothing; the label says the same for screen readers.
+function renderWindowButtons(now) {
+  const levels = periodLevels(allWarnings(), areaEl.value, now);
+  for (const btn of windowEl.querySelectorAll('button')) {
+    const level = levels[btn.dataset.window] ?? 'none';
+    btn.setAttribute('aria-pressed', String(btn.dataset.window === selectedWindow));
+    btn.dataset.level = level;
+    const name = btn.dataset.label ??= btn.textContent.trim();
+    const what = level === 'none' ? 'sem avisos' : `nível mais alto ${LEVELS[level].label.toLowerCase()}`;
+    btn.setAttribute('aria-label', `${name}: ${what}`);
+    btn.title = what[0].toUpperCase() + what.slice(1);
+  }
 }
 
 function emptyMessage(now) {
@@ -167,13 +193,16 @@ function allWarnings() {
 
 function render() {
   const now = new Date();
-  renderWindowButtons();
+  renderWindowButtons(now);
   renderUpdated();
 
   // The map always shows every district for the selected period; the area
   // filter only narrows the list (and highlights the shape).
   const windowed = filterByWindow(allWarnings(), selectedWindow, now);
   renderMap(windowed);
+
+  // Heading above the list: the whole country, or the chosen district.
+  scopeEl.textContent = areaEl.value ? areaEl.selectedOptions[0].textContent : 'Todo o país';
 
   const visible = filterByArea(windowed, areaEl.value);
   statusEl.hidden = true;
@@ -278,6 +307,21 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// The first option reads "Escolha o distrito" while the menu is closed and
+// "Todo o país" in the open list, where it is the way back to every
+// district (owner's wording). A native <select> shows the same text in both
+// places, so it switches as the menu opens (pointer, keyboard or focus: on
+// phones the picker opens on tap) and back once a choice is made or focus
+// leaves. Listeners are registered after the 'change' one in init, so the
+// list re-renders before the label is restored.
+function labelAllDistricts() {
+  const all = areaEl.options[0];
+  const opening = () => { all.textContent = 'Todo o país'; };
+  const closed = () => { all.textContent = 'Escolha o distrito'; };
+  for (const type of ['pointerdown', 'focus', 'keydown']) areaEl.addEventListener(type, opening);
+  for (const type of ['change', 'blur']) areaEl.addEventListener(type, closed);
+}
+
 async function init() {
   showLoading();
   windowEl.addEventListener('click', e => {
@@ -291,6 +335,7 @@ async function init() {
     setArea(areaEl.value);
     render();
   });
+  labelAllDistricts();
   // Areas and map are independent of each other and of the warnings: a
   // failure in one shouldn't block the rest.
   const [areas, map] = await Promise.allSettled([loadAreas(), loadMap()]);
@@ -298,7 +343,7 @@ async function init() {
   loadSubscribe().catch(err => console.error(err));
   if (map.status === 'rejected') {
     console.error(map.reason);
-    mapEl.closest('.map-panel').hidden = true;
+    mapEl.hidden = true; // keep the district menu below it usable
   }
   await refresh();
   scheduleRefresh();

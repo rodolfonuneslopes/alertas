@@ -35,6 +35,23 @@ header.container-fluid {
 
 header .filters { justify-content: flex-end; }
 
+/* Title with the Telegram button right below it. */
+header .brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+/* Pico gives every nav item a zero-width ::before (a float trick for
+   inline items); in this column it would be an empty line above the title. */
+header .brand::before { content: none; }
+/* Pico's nav buttons have negative margins and their own padding. */
+header .brand .subscribe-link {
+  margin: 0;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
 header select {
   margin-bottom: 0;
   min-width: 12rem;
@@ -123,15 +140,6 @@ footer {
   stroke: var(--pico-contrast);
   stroke-width: 2;
 }
-
-/* Telegram subscription card */
-.subscribe { margin-bottom: 1rem; }
-.subscribe h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
-.subscribe p { margin-bottom: 0.75rem; }
-.subscribe [role="group"] { margin-bottom: 0.5rem; }
-.subscribe [role="group"] a { flex: 0 0 auto; white-space: nowrap; }
-.subscribe small { display: block; color: var(--pico-muted-color); }
-.subscribe .privacy { margin-top: 0.25rem; font-size: 0.75rem; }
 
 /* Level groups: one collapsible card per level */
 .warning-list { display: flex; flex-direction: column; gap: 0.5rem; }

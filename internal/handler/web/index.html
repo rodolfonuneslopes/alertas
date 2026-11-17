@@ -6,13 +6,17 @@
   <title>Alertas Meteorológicos</title>
   <meta name="description" content="Alertas meteorológicos em vigor em Portugal continental, com dados do IPMA." />
   <link rel="stylesheet" href="pico.blue.min.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <header class="container-fluid">
     <nav>
       <ul>
-        <li><strong>⚠️ Alertas Meteorológicos</strong></li>
+        <li class="brand">
+          <strong>⚠️ Alertas Meteorológicos</strong>
+          <!-- Shown only when the server has a Telegram bot (app.js). -->
+          <a id="subscribe-link" class="subscribe-link" role="button" href="#" target="_blank" rel="noopener" hidden>Subscrever (Telegram)</a>
+        </li>
       </ul>
       <ul class="filters">
         <li>
@@ -40,19 +44,6 @@
       </section>
 
       <section class="list-panel" aria-label="Lista de avisos">
-        <datalist id="concelhos"></datalist>
-
-        <article id="subscribe" class="subscribe" hidden>
-          <h2>🔔 Receber avisos no Telegram</h2>
-          <p>Escolha o seu concelho e abra o bot: recebe uma mensagem quando houver um aviso novo ou agravado para a sua zona.</p>
-          <div role="group">
-            <input id="concelho" list="concelhos" placeholder="O seu concelho" aria-label="O seu concelho" autocomplete="off" />
-            <a id="subscribe-link" role="button" href="#" target="_blank" rel="noopener">Abrir no Telegram</a>
-          </div>
-          <small id="subscribe-hint">O IPMA emite avisos por distrito, não por concelho.</small>
-          <small class="privacy">Guardamos só o identificador da conversa e os concelhos escolhidos. O comando /parar apaga tudo.</small>
-        </article>
-
         <p id="status" hidden></p>
         <div id="warnings" class="warning-list"></div>
       </section>
@@ -63,6 +54,6 @@
     <small>Dados: <a href="https://www.ipma.pt/pt/otempo/prev-sam/?p=avisos" target="_blank" rel="noopener">IPMA</a> · Mapa: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a></small>
   </footer>
 
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>

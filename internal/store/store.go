@@ -54,6 +54,27 @@ var migrations = []string{
 		level    TEXT NOT NULL,
 		end_time TEXT NOT NULL
 	);`,
+	// 3: the alert messages sent, and what each one is about, so they can be
+	// deleted (or, past Telegram's 48 h limit, shortened) once everything in
+	// them has ended or been replaced by a newer message.
+	`CREATE TABLE sent_messages (
+		chat_id    INTEGER NOT NULL REFERENCES subscribers(chat_id) ON DELETE CASCADE,
+		message_id INTEGER NOT NULL,
+		sent_at    TEXT NOT NULL,
+		PRIMARY KEY (chat_id, message_id)
+	);
+	CREATE TABLE sent_items (
+		chat_id    INTEGER NOT NULL,
+		message_id INTEGER NOT NULL,
+		kind       TEXT NOT NULL,
+		key        TEXT NOT NULL,
+		label      TEXT NOT NULL,
+		end_time   TEXT NOT NULL,
+		replaced   INTEGER NOT NULL DEFAULT 0,
+		FOREIGN KEY (chat_id, message_id) REFERENCES sent_messages (chat_id, message_id) ON DELETE CASCADE
+	);
+	CREATE INDEX sent_items_message ON sent_items (chat_id, message_id);
+	CREATE INDEX sent_items_key ON sent_items (kind, key);`,
 }
 
 // Store wraps the SQLite database.
@@ -321,4 +342,123 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, key, value)
 	return err
+}
+
+// SentItem is one warning or alert inside a sent message.
+type SentItem struct {
+	Kind     string    // "warning" or "alert"
+	Key      string    // warnings.Key or forecast.Key
+	Label    string    // short plain-text description, for the "ended" edit
+	End      time.Time // when it ends (extended if the source extends it)
+	Replaced bool      // a newer message to the same chat covers it
+}
+
+// SentMessage is an alert message the bot sent, with what it is about.
+type SentMessage struct {
+	ChatID    int64
+	MessageID int
+	SentAt    time.Time
+	Items     []SentItem
+}
+
+func rfc(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// RecordSent remembers a message and its items. Older messages to the same
+// chat about the same items are marked replaced: the new one supersedes
+// them (an escalation, or /avisos repeating a notification).
+func (s *Store) RecordSent(ctx context.Context, chatID int64, messageID int, sentAt time.Time, items []SentItem) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO sent_messages (chat_id, message_id, sent_at) VALUES (?, ?, ?)`,
+		chatID, messageID, rfc(sentAt)); err != nil {
+		return fmt.Errorf("record sent message: %w", err)
+	}
+	for _, it := range items {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE sent_items SET replaced = 1 WHERE chat_id = ? AND kind = ? AND key = ?`,
+			chatID, it.Kind, it.Key); err != nil {
+			return fmt.Errorf("mark replaced: %w", err)
+		}
+	}
+	for _, it := range items {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO sent_items (chat_id, message_id, kind, key, label, end_time) VALUES (?, ?, ?, ?, ?, ?)`,
+			chatID, messageID, it.Kind, it.Key, it.Label, rfc(it.End)); err != nil {
+			return fmt.Errorf("record sent item: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// ExtendSent moves the end of sent items of one kind to the latest known
+// end, when the source extends them, so their messages aren't cleaned up
+// while they still apply. Ends are never moved earlier.
+func (s *Store) ExtendSent(ctx context.Context, kind string, ends map[string]time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for key, end := range ends {
+		// RFC 3339 in UTC compares correctly as text.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE sent_items SET end_time = ? WHERE kind = ? AND key = ? AND end_time < ?`,
+			rfc(end), kind, key, rfc(end)); err != nil {
+			return fmt.Errorf("extend sent items: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// DoneMessages returns the sent messages whose items have all ended (at
+// now) or been replaced, oldest first, with their items.
+func (s *Store) DoneMessages(ctx context.Context, now time.Time) ([]SentMessage, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT m.chat_id, m.message_id, m.sent_at, i.kind, i.key, i.label, i.end_time, i.replaced
+		 FROM sent_messages m JOIN sent_items i USING (chat_id, message_id)
+		 WHERE NOT EXISTS (
+			SELECT 1 FROM sent_items o
+			WHERE o.chat_id = m.chat_id AND o.message_id = m.message_id AND o.replaced = 0 AND o.end_time > ?)
+		 ORDER BY m.sent_at, m.chat_id, m.message_id, i.rowid`, rfc(now))
+	if err != nil {
+		return nil, fmt.Errorf("query done messages: %w", err)
+	}
+	defer rows.Close()
+	var out []SentMessage
+	for rows.Next() {
+		var (
+			m             SentMessage
+			it            SentItem
+			sentAt, endAt string
+		)
+		if err := rows.Scan(&m.ChatID, &m.MessageID, &sentAt, &it.Kind, &it.Key, &it.Label, &endAt, &it.Replaced); err != nil {
+			return nil, err
+		}
+		if m.SentAt, err = time.Parse(time.RFC3339, sentAt); err != nil {
+			return nil, fmt.Errorf("sent_at %q: %w", sentAt, err)
+		}
+		if it.End, err = time.Parse(time.RFC3339, endAt); err != nil {
+			return nil, fmt.Errorf("end_time %q: %w", endAt, err)
+		}
+		if n := len(out); n > 0 && out[n-1].ChatID == m.ChatID && out[n-1].MessageID == m.MessageID {
+			out[n-1].Items = append(out[n-1].Items, it)
+			continue
+		}
+		m.Items = []SentItem{it}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ForgetSent stops tracking a message (deleted, shortened, or given up on).
+func (s *Store) ForgetSent(ctx context.Context, chatID int64, messageID int) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sent_messages WHERE chat_id = ? AND message_id = ?`, chatID, messageID)
+	if err != nil {
+		return fmt.Errorf("forget sent message: %w", err)
+	}
+	return nil
 }

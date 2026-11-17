@@ -234,9 +234,47 @@ builds and runs. The code is on GitHub (private repo
   elements). It opens `t.me/<bot>`; the bot asks for the concelho. The
   `?start=<concelho>` deep link still works in the bot but the site no
   longer builds it. The privacy note lives on in the bot's help.
+- 2026-11-13: ~~the site and `/avisos` show only what is in force now~~
+  **Reverted 2026-11-16** (owner: removing "Próximas 24h" / "3 dias" was a
+  mistake). It had removed the period buttons and filtered the site and
+  `/avisos` to start ≤ now < end, which, with notifications sent only on
+  issue, meant a new subscriber never heard of a warning issued before
+  they subscribed until it started (found in the real-data run: Beja's
+  Agitação Marítima, issued Monday for Wednesday).
+- 2026-11-16: **period buttons back, discreet** (Agora / Próximas 24h / 3
+  dias, default Agora, remembered; `filterByWindow` restored). Styled as
+  grey text with the chosen one in a thin outlined pill, not Pico's filled
+  blue group. **New subscribers and `/avisos` get everything not ended**
+  (in force and upcoming; `notify.Current` keeps end > now): each time line
+  says which ("Em vigor até…", "Amanhã (…)…"). Headings "Avisos em vigor e
+  previstos[ para os seus concelhos]"; menu "/avisos — Avisos em vigor e
+  previstos para os seus concelhos".
+- 2026-11-13: **old alert messages are cleaned up** (owner: the chat keeps
+  stale alerts; chose "delete, or edit if too old"). Migration 3 adds
+  `sent_messages` + `sent_items` (kind warning/alert, key, label, end,
+  replaced). A message is done when every item has ended or a newer
+  message to that chat carries the same item (escalation, or /avisos
+  repeating it: also tracked). Ends follow the source (`ExtendSent` from
+  every snapshot, never earlier), so an extension keeps the message; an
+  early cancellation by IPMA waits for the original end. The cleanup runs
+  after each warnings poll: delete if sent < 47 h ago (Telegram allows
+  48 h), else edit to "✅ Terminado · Aviso amarelo · Vento / Distrito de
+  Lisboa (Sintra), sex 06" ("🔁 Atualizado (ver mensagem mais recente)" if
+  replaced). One try per message; a transient error (network/429/5xx)
+  stops the pass until the next poll (no retry storm); other refusals are
+  logged and forgotten; "message not found" (user deleted it) is fine; 403
+  removes the chat. Bundled messages ("N novos avisos") go only when all
+  their items are done. Not cleaned: messages sent before this deploy,
+  "Sem avisos" replies, the user's own commands; after /parar the
+  tracking is dropped with the chat (cascade). Assumes bots may edit their
+  own messages at any age (true for private chats as far as known; to
+  confirm with the real bot).
 
 ## Done
 
+- [x] Light/dark: follows the device, ☀️/🌙 toggle top right remembered per browser (`theme.js`); fixes the dark-map-on-white-page bug
+- [x] District menu below the map (was in the header); first option reads "Escolha o distrito" (shows all districts)
+- [x] In force now only: period buttons removed, `activeAt` on the site, `notify.Current(…, now)` for /avisos and after subscribing ("Avisos em vigor"), tests (21 JS)
 - [x] Site: Telegram card replaced by a "Subscrever (Telegram)" button under the title (hidden without a bot); `concelhoKey` and the concelho datalist removed
 - [x] `/extra` removed: low-humidity alerts go to every subscriber in the warning format (`MatchAlerts` → `Matched`, `notify.Current` for /avisos), store opt-in functions and disclaimer removed, docs + CLAUDE.md, E2E against a fake Bot API
 - [x] Extra alerts: low humidity only (heat/cold removed), mixed into the site's warning list and map per district and day (`alertsAsWarnings`), separate section and picker removed, forecast mock dries Beja/Évora/Faro/Setúbal/Santarém, docs + CLAUDE.md rule updated, 24 JS tests
@@ -268,12 +306,16 @@ builds and runs. The code is on GitHub (private repo
    locations", and how many 304s IPMA gives (ETag behaviour unverified: the
    file's Last-Modified changed between two fetches with identical content).
 
-1. Try the bot for real: create a bot with @BotFather, run
-   `TELEGRAM_BOT_TOKEN=… make run-mock`, subscribe, edit testdata/mock.json.
-2. Phase 4: homelab-k3s manifests (`apps/base/alertas`, `apps/staging/alertas`):
+1. Production bot: @BotFather `/newbot` ("Alertas Meteorológicos"),
+   description, about text, picture. The token goes only into the
+   cluster's SOPS secret; the laptop keeps the test bot (one instance per
+   bot). The command menu is set by the app on startup.
+2. Release: merge to main, tag `v0.1.0` (docker-publish.yml tests and
+   pushes ghcr.io image). Then Phase 4: homelab-k3s manifests (`apps/base/alertas`, `apps/staging/alertas`):
    1 replica, `strategy: Recreate`, PVC at /data, SOPS secret with the token,
-   `PUBLIC_URL=https://alertas.nuneslopes.org`, cloudflared tunnel.
-3. Optional: nightly SQLite backup; "aviso terminou" messages; quiet hours.
+   cloudflared tunnel for alertas.nuneslopes.org.
+3. Optional: nightly SQLite backup; quiet hours. ("Aviso terminou": done
+   as the message clean-up, silently.)
 
 ## Session log
 
@@ -359,3 +401,106 @@ builds and runs. The code is on GitHub (private repo
   empty line and pulled the button up. Fixed in styles.css
   (`header .brand::before { content: none }`, margin reset). Verified with
   headless screenshots (desktop, 390 px phone) and a CDP measurement.
+- Button change committed and opened as PR #4 (`subscribe-button`).
+- In force now only (branch `active-only`, from `subscribe-button`): see
+  Decisions log. Verified with `go test -race`, 21 JS tests and a mock
+  screenshot (6 of the mock's 10 warnings in force, Beja's humidity card,
+  no period buttons; "Sem avisos em vigor em Bragança." when empty).
+- District menu moved from the header to right below the map (owner's
+  request), as wide as the map. If the map fails to load, only the map is
+  hidden now (it used to hide the whole map panel, which would take the
+  menu with it). Checked with desktop/phone screenshots and ?area=BJA.
+- Subscribe button is now Pico's grey `secondary outline` (the blue looked
+  odd once the period buttons, the only other blue, were gone).
+- Found while checking dark mode: `<html data-theme="auto">` disables
+  Pico v2's automatic dark theme (Pico only follows the system when the
+  attribute is absent; "auto" was Pico v1). In dark mode the page stays
+  light but styles.css darkens the map's "no warning" green: dark map on a
+  white page. Present since the first commit (copied from fogos, which has
+  it too). Fixed (owner chose "follow the device" plus a toggle): the
+  attribute is gone, and `theme.js` (classic script in <head>, so it runs
+  before the first paint; the CSP forbids inline scripts) applies a saved
+  choice as data-theme=light|dark. A ☀️/🌙 button top right switches and
+  saves it in localStorage; without a saved choice the page follows the
+  device. Same file in fogos. Checked over CDP with emulated light/dark:
+  default, click, persistence across reloads; screenshots both themes.
+- Map "no warning" green is now the dark #355e38 in both themes. The pale
+  #b9dcb3 was the light-mode value all along; the owner had been seeing
+  the dark-mode green on a light page because of the data-theme bug, and
+  preferred it.
+- Subscribe button made prominent (owner chose Telegram blue + logo over
+  solid dark/green/bigger outline): filled #0E7CB5, i.e. Telegram's #2AABEE
+  deepened just enough for white text to pass WCAG AA (4.6:1; the original
+  is 2.6:1), hover #0C6999, generic paper-plane SVG (fill: currentColor).
+- Heading above the list: "Todo o país", or the chosen district's name.
+- Telegram messages no longer link to the site (owner's decision): "Ver no
+  mapa" at the end of every alert and "Mapa e lista de alertas" in the help
+  are gone. They didn't show as links in dev anyway (Telegram drops links
+  to private IPs like 192.168.x.x), and a link to a page showing only what
+  is in force now was confusing for warnings issued ahead of time.
+  `PUBLIC_URL` existed only for those links, so it's removed (config, env
+  example, compose, README); a leftover value in a .env is ignored.
+- Telegram's time line is now labelled and relative (owner asked whether
+  the hours were clear: they were there, but unlabelled, as "sex 06" and
+  easy to mix up with Telegram's own send time): "🕒 Hoje, das 15:00 às
+  18:00", "🕒 Amanhã (sáb 07), das …", "🕒 Hoje às 22:00 até amanhã às
+  06:00", "🕒 Em vigor até às 18:00" (already started; always the case in
+  `/avisos`), "🕒 Dom 08, das …" further ahead. Days are Lisbon's days;
+  "à/da 01:00" is singular. `FormatWarning`/`Render` take `now`; the
+  notifier has an injectable clock. The site keeps "sex 06, 15:00–18:00"
+  (it only shows what is in force, under a heading).
+- Old alert messages are cleaned up (see the decisions log): deleted when
+  everything in them has ended or was replaced, shortened to "✅
+  Terminado" past 48 h. `SendMessage` now returns the message id;
+  `DeleteMessage`, `IsMessageGone`, `IsTransient` added to the client;
+  `Render` returns `[]Message{Text, Items}`; review sheet section J.
+- Tested the clean-up on the phone (test bot, mock warnings for Castelo
+  Branco; note CBO is Castelo Branco, CBR is Coimbra): a warning that
+  ended was deleted at the next poll, and an escalation deleted the older
+  message in the same poll. The 48 h "✅ Terminado" edit is only
+  unit-tested.
+
+### 2026-11-16
+
+- Real-data run started by the owner (`DB_PATH=alertas-real.db make run`,
+  test bot). At 14:59 IPMA had 21 warnings, none in force yet (mostly
+  Agitação Marítima, rain from 18:00). It showed the gap above: Beja's
+  warning, issued before subscribing and starting Wednesday, would never
+  reach a new subscriber. Owner: the 13 Nov removal of the periods was a
+  mistake; bring back Agora / Próximas 24h / 3 dias, discreetly, and show
+  new subscribers everything. Done (see decisions); screenshots checked in
+  light/dark, desktop/phone. The running real-data instance still has the
+  old code: restart it to see the buttons.
+- District dropdown: its first option reads "Escolha o distrito" when
+  closed and "Todo o país" in the open list (owner). A native <select>
+  can't label one option two ways, so app.js switches the text on
+  pointerdown/focus/keydown and restores it on change/blur. Checked in
+  headless Chrome over CDP (open, choose, reopen, back to all, keyboard
+  focus, blur). Known quirk: on desktop, closing the menu by clicking
+  outside it keeps focus on the select, so it reads "Todo o país" until
+  focus moves elsewhere.
+- Period buttons coloured (owner): each shows a dot in the highest level
+  that period would list (for the chosen district, else the whole
+  country), the map's dark green when it would list nothing; the chosen
+  period's outline takes the same colour. `highestLevel`/`periodLevels`
+  in logic.js (tested); aria-label/title say "nível mais alto …" / "sem
+  avisos". Owner chose highest (not most common or average), green for
+  none, and following the dropdown. In dark mode the "none" dot uses a
+  lighter #5a9e5e (5.5:1 on Pico's dark background; the map's #355e38 is
+  2.4:1); the map keeps its green. Checked all four device × toggle cases
+  over CDP.
+- Map tap brings the district's warnings into view (owner: on a phone the
+  list is below the map, so a tap seemed to only highlight the district).
+  `selectShape` → `showList()`: scrolls the list heading to the top when it
+  isn't already in the upper half of the screen (so desktop, list beside
+  the map, doesn't move); only when selecting, not when a second tap
+  clears; instant with prefers-reduced-motion. Checked with real clicks
+  over CDP at 390×844 (scrolled to the page end: Leiria's heading and card
+  fully visible) and 1280×900 (no scroll). The dropdown doesn't scroll:
+  the list starts right under it.
+- Committed on `site-and-telegram-polish` (renamed from `active-only`:
+  the in-force-only change it was named after was reverted) and opened a
+  PR to main. It sits on top of PR #4 (subscribe button), so merge #4
+  first, or merge this one, which includes #4's commit.
+- STOP POINT: next phase. Merge the PRs, then the production bot
+  (@BotFather; token only in the cluster's SOPS secret) and Phase 4.

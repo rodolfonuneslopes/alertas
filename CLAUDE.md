@@ -52,7 +52,7 @@ internal/ipma/       IPMA client, mock, warning areas
 internal/ipma/       (also) the 278 mainland concelhos → warning areas table
 internal/warnings/   background poller + snapshot, Diff (new/escalated events)
 internal/forecast/   extra alerts (low humidity): rules, hourly forecast client (ETag), sweeping poller, Diff
-internal/store/      SQLite: subscriptions, notified-warning state, meta
+internal/store/      SQLite: subscriptions, notified-warning state, sent messages, meta
 internal/telegram/   minimal Bot API client (token redacted from errors)
 internal/notify/     events × subscriptions → messages, paced sending
 internal/bot/        commands, menus, search, deep links

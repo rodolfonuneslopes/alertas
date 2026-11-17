@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rodolfonuneslopes/alertas/internal/forecast"
 	"github.com/rodolfonuneslopes/alertas/internal/ipma"
@@ -13,7 +14,7 @@ import (
 
 // The site's own alerts (low humidity) reach Telegram exactly like IPMA's
 // warnings, to every subscriber: each becomes a warning-shaped Matched, so
-// the minimum level, formatting, headers and links are shared. Texts that
+// the minimum level, formatting, headers and clean-up are shared. Texts that
 // cover both never call them IPMA's.
 
 // alertWarning gives an alert the warning shape: its concelho's district as
@@ -57,6 +58,7 @@ func MatchAlerts(events []forecast.Event, rules []forecast.Rule, subs []store.Su
 			out[sub.ChatID] = append(out[sub.ChatID], Matched{
 				Event:     warnings.Event{Kind: kind, Warning: w, PrevLevel: ev.PrevLevel},
 				Concelhos: []string{c.Label},
+				Ref:       Ref{KindAlert, forecast.Key(ev.Alert)},
 			})
 		}
 	}
@@ -66,17 +68,27 @@ func MatchAlerts(events []forecast.Event, rules []forecast.Rule, subs []store.Su
 	return out
 }
 
-// Current is what a chat sees as in force or forecast (/avisos, and after
-// subscribing): IPMA's warnings and the site's alerts for its
-// subscriptions, together, most severe first.
-func Current(ws []ipma.Warning, alerts []forecast.Alert, rules []forecast.Rule, subs []store.Subscription, chatID int64) []Matched {
-	wevs := make([]warnings.Event, len(ws))
-	for i, w := range ws {
-		wevs[i] = warnings.Event{Kind: warnings.New, Warning: w}
+// Current is what a chat sees when it subscribes and in /avisos: IPMA's
+// warnings and the site's alerts for its subscriptions that haven't ended,
+// in force or starting later (IPMA issues them up to ~3 days ahead),
+// together, most severe first. Each one's time line says which.
+//
+// Upcoming ones matter most to a new subscriber: they were notified before
+// the subscription existed, and starting isn't notified, so this is the
+// only place they would see them.
+func Current(ws []ipma.Warning, alerts []forecast.Alert, rules []forecast.Rule, subs []store.Subscription, chatID int64, now time.Time) []Matched {
+	relevant := func(end time.Time) bool { return end.After(now) }
+	var wevs []warnings.Event
+	for _, w := range ws {
+		if relevant(w.End) {
+			wevs = append(wevs, warnings.Event{Kind: warnings.New, Warning: w})
+		}
 	}
-	aevs := make([]forecast.Event, len(alerts))
-	for i, a := range alerts {
-		aevs[i] = forecast.Event{Kind: forecast.New, Alert: a}
+	var aevs []forecast.Event
+	for _, a := range alerts {
+		if relevant(a.End) {
+			aevs = append(aevs, forecast.Event{Kind: forecast.New, Alert: a})
+		}
 	}
 	ms := append(Match(wevs, subs)[chatID], MatchAlerts(aevs, rules, subs)[chatID]...)
 	sortMatched(ms)

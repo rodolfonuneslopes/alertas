@@ -18,10 +18,11 @@ upstream API on the browser's behalf.
 ## Features
 
 - **Grouped by level**: Vermelho → Laranja → Amarelo, in collapsible groups that keep their open/closed state across refreshes.
-- **Period selector**: warnings in force now, starting in the next 24h, or everything IPMA has issued (about 3 days ahead).
-- **Map**: the 18 mainland districts, coloured by the highest warning level in the selected period. Click (or Tab + Enter) a district to filter the list; click it again to clear.
+- **Period**: Agora (in force now, the default), Próximas 24h, or 3 dias (everything IPMA has issued, up to about 3 days ahead), remembered in the browser. The list and the map follow it; a warning disappears once it ends. Each button has a dot in the highest level that period would show (green: none).
+- **Light and dark**: follows the device's setting; the ☀️/🌙 button (top right) switches and is remembered in the browser.
+- **Map**: the 18 mainland districts, coloured by the highest warning level in force. Click (or Tab + Enter) a district to filter the list; click it again to clear.
 - **Area filter**: the 18 districts. Times are shown in Lisbon time.
-- **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when a warning is issued or escalated for it. See [Telegram subscriptions](#telegram-subscriptions).
+- **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when a warning is issued or escalated for it. Once a warning ends (or a newer message replaces it), the bot deletes its message, so the chat doesn't fill up with stale ones; past Telegram's 48-hour limit it shortens it to "✅ Terminado" instead. See [Telegram subscriptions](#telegram-subscriptions).
 - **Low-humidity alerts**: the site's own thresholds, applied to IPMA's hourly forecast for every concelho (IPMA has no humidity warning). Treated exactly like IPMA's warnings: listed and mapped together on the site (one card per district and day), and sent to Telegram subscribers in the same format. See [Extra alerts](#extra-alerts).
 - **Good API citizenship**: a background poller fetches the feed every 5 minutes, whatever the traffic. Page views never reach IPMA.
 - **Mock mode**: `IPMA_MOCK=true` serves `testdata/mock.json`, re-read on every poll and with relative times (`"now+3h"`).
@@ -90,7 +91,6 @@ All configuration is via environment variables; see [.env.example](.env.example)
 | `POLL_INTERVAL` | `5m` | How often to fetch the feed (minimum `1m`) |
 | `IPMA_MOCK` | `false` | `true` serves `IPMA_MOCK_FILE` instead of calling IPMA |
 | `IPMA_MOCK_FILE` | `testdata/mock.json` | Mock feed, in IPMA's format; times may be `now±<duration>` (relative to server start) |
-| `PUBLIC_URL` | _(unset)_ | Site address, linked from Telegram messages |
 | `TELEGRAM_BOT_TOKEN` | _(unset)_ | Bot token from @BotFather; enables subscriptions |
 | `DB_PATH` | `alertas.db` (`/data/alertas.db` in Docker) | SQLite database, used only with a bot token |
 | `TELEGRAM_API_URL` | `https://api.telegram.org` | Bot API base URL; override only for tests |

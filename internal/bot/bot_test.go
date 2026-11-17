@@ -58,11 +58,11 @@ func (f *fakeAPI) GetUpdates(ctx context.Context, offset int64, _ time.Duration)
 	}
 }
 
-func (f *fakeAPI) SendMessage(_ context.Context, chat int64, text string, kb *telegram.InlineKeyboardMarkup) error {
+func (f *fakeAPI) SendMessage(_ context.Context, chat int64, text string, kb *telegram.InlineKeyboardMarkup) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.out = append(f.out, sent{chat: chat, text: text, markup: kb})
-	return nil
+	return 100 + len(f.out), nil // message ids: 101, 102, …
 }
 
 func (f *fakeAPI) EditMessageText(_ context.Context, chat int64, msg int, text string, kb *telegram.InlineKeyboardMarkup) error {
@@ -121,7 +121,7 @@ func newBot(t *testing.T, ws ...ipma.Warning) (*Bot, *fakeAPI, *store.Store) {
 	}
 	t.Cleanup(func() { st.Close() })
 	api := &fakeAPI{updates: make(chan []telegram.Update, 4)}
-	return New(api, st, fakeSnaps{snap: warnings.Snapshot{Warnings: ws}, ok: true}, &fakeAlerts{}, "https://alertas.example"), api, st
+	return New(api, st, fakeSnaps{snap: warnings.Snapshot{Warnings: ws}, ok: true}, &fakeAlerts{}), api, st
 }
 
 func text(b *Bot, chatType, msg string) {
@@ -332,6 +332,63 @@ func TestAvisos(t *testing.T) {
 	}
 }
 
+func TestAvisos_IncludesUpcoming(t *testing.T) {
+	later := lsbWarning()
+	later.Start, later.End = time.Now().Add(20*time.Hour), time.Now().Add(26*time.Hour) // issued ahead, starts later
+	over := lsbWarning()
+	over.Type, over.Start, over.End = "Nevoeiro", time.Now().Add(-3*time.Hour), time.Now().Add(-time.Hour)
+	b, api, _ := newBot(t, later, over)
+
+	// A new subscriber sees it at once: it was issued before they subscribed,
+	// so no notification will ever bring it.
+	text(b, "private", "cascais")
+	sub := api.last(t).text
+	if !strings.HasPrefix(sub, "<b>Avisos em vigor e previstos</b>") || !strings.Contains(sub, "Aviso laranja · Vento") {
+		t.Errorf("after subscribing, the upcoming warning: %s", sub)
+	}
+	text(b, "private", "/avisos")
+	got := api.last(t).text
+	if !strings.HasPrefix(got, "<b>Avisos em vigor e previstos para os seus concelhos</b>") || !strings.Contains(got, "Aviso laranja · Vento") {
+		t.Errorf("/avisos lists what starts later too: %s", got)
+	}
+	if strings.Contains(got, "Em vigor até") {
+		t.Errorf("its time line should say when it starts, not that it's in force: %s", got)
+	}
+	if strings.Contains(sub+got, "Nevoeiro") {
+		t.Errorf("an ended warning must not show: %s", got)
+	}
+}
+
+func TestAvisos_RepliesAreCleanedUpLikeNotifications(t *testing.T) {
+	b, api, st := newBot(t, lsbWarning())
+	text(b, "private", "cascais") // subscribing shows what's in force
+	text(b, "private", "/avisos")
+	// Once the warning is over, both replies are due for clean-up; the first
+	// was already replaced by the second.
+	done, err := st.DoneMessages(ctx, time.Now().Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(done) != 2 {
+		t.Fatalf("want both replies tracked: %+v (sent %+v)", done, api.out)
+	}
+	if !done[0].Items[0].Replaced || done[0].Items[0].Kind != "warning" {
+		t.Errorf("first reply should be replaced by the second: %+v", done[0])
+	}
+	if done, _ := st.DoneMessages(ctx, time.Now()); len(done) != 1 {
+		t.Errorf("while in force, only the replaced copy is due: %+v", done)
+	}
+}
+
+func TestAvisos_SaysInForceUntil(t *testing.T) {
+	b, api, _ := newBot(t, lsbWarning())
+	text(b, "private", "cascais")
+	text(b, "private", "/avisos")
+	if got := api.last(t).text; !strings.Contains(got, "🕒 Em vigor até ") {
+		t.Errorf("the time line should say until when it's in force: %s", got)
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	b, api, _ := newBot(t)
 	text(b, "private", "/foo")
@@ -364,7 +421,7 @@ func TestRunStoresOffset(t *testing.T) {
 	<-done
 
 	// A restarted bot resumes from the stored offset.
-	b2 := New(api, st, fakeSnaps{}, nil, "")
+	b2 := New(api, st, fakeSnaps{}, nil)
 	rctx2, cancel2 := context.WithCancel(ctx)
 	go func() { time.Sleep(50 * time.Millisecond); cancel2() }()
 	b2.Run(rctx2)
@@ -413,7 +470,7 @@ func TestAlertsLikeWarnings(t *testing.T) {
 		}
 	}
 	cur := api.last(t).text
-	if !strings.Contains(cur, "Avisos em vigor ou previstos") ||
+	if !strings.Contains(cur, "<b>Avisos em vigor e previstos</b>") ||
 		!strings.Contains(cur, "🟠 <b>Aviso laranja · Humidade baixa</b>") || !strings.Contains(cur, "🟡 <b>Aviso amarelo · Nevoeiro</b>") ||
 		strings.Index(cur, "Humidade baixa") > strings.Index(cur, "Nevoeiro") {
 		t.Errorf("after subscribing, both in one list, most severe first: %q", cur)

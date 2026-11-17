@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<html lang="pt" data-theme="auto">
+<html lang="pt">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Alertas Meteorológicos</title>
   <meta name="description" content="Alertas meteorológicos em vigor em Portugal continental, com dados do IPMA." />
+  <!-- Before the page draws: applies a saved light/dark choice (no inline scripts under the CSP). -->
+  <script src="theme.js?v=1"></script>
   <link rel="stylesheet" href="pico.blue.min.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=22" />
 </head>
 <body>
   <header class="container-fluid">
@@ -15,14 +17,13 @@
         <li class="brand">
           <strong>⚠️ Alertas Meteorológicos</strong>
           <!-- Shown only when the server has a Telegram bot (app.js). -->
-          <a id="subscribe-link" class="subscribe-link" role="button" href="#" target="_blank" rel="noopener" hidden>Subscrever (Telegram)</a>
+          <a id="subscribe-link" class="subscribe-link" role="button" href="#" target="_blank" rel="noopener" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>Subscrever (Telegram)</a>
         </li>
       </ul>
-      <ul class="filters">
+      <ul>
         <li>
-          <select id="area" aria-label="Área">
-            <option value="">Portugal</option>
-          </select>
+          <!-- Light/dark toggle, wired up by theme.js. -->
+          <button id="theme-toggle" class="theme-toggle secondary outline" type="button" hidden>🌙</button>
         </li>
       </ul>
     </nav>
@@ -30,7 +31,7 @@
 
   <main class="container">
     <div class="toolbar">
-      <div role="group" id="window" aria-label="Período">
+      <div id="window" class="periods" role="group" aria-label="Período">
         <button type="button" data-window="now">Agora</button>
         <button type="button" data-window="24h">Próximas 24h</button>
         <button type="button" data-window="all">3 dias</button>
@@ -41,9 +42,13 @@
     <div class="layout">
       <section class="map-panel" aria-label="Mapa">
         <div id="map"></div>
+        <select id="area" aria-label="Distrito">
+          <option value="">Escolha o distrito</option>
+        </select>
       </section>
 
-      <section class="list-panel" aria-label="Lista de avisos">
+      <section class="list-panel" aria-labelledby="scope">
+        <h2 id="scope" class="scope">Todo o país</h2>
         <p id="status" hidden></p>
         <div id="warnings" class="warning-list"></div>
       </section>
@@ -54,6 +59,6 @@
     <small>Dados: <a href="https://www.ipma.pt/pt/otempo/prev-sam/?p=avisos" target="_blank" rel="noopener">IPMA</a> · Mapa: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a></small>
   </footer>
 
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>

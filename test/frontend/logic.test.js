@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  filterByWindow, filterByArea, sortWarnings, groupByLevel, maxLevelByArea,
+  filterByWindow, filterByArea, sortWarnings, highestLevel, periodLevels, groupByLevel, maxLevelByArea,
   formatWindow, TIME_ZONE, typeIcon, levelRank, levelForAreas, esc,
   formatNumber, alertsAsWarnings,
 } from '../../internal/handler/web/logic.js';
@@ -24,12 +24,35 @@ test('filterByWindow "24h" includes warnings starting within 24h', () => {
 });
 
 test('filterByWindow "all" keeps everything not yet ended', () => {
-  const ws = [w('A', 'yellow', 60, 70), w('B', 'yellow', -5, -1)];
-  assert.deepEqual(filterByWindow(ws, 'all', NOW).map(x => x.areaId), ['A']);
+  const ws = [w('A', 'yellow', 60, 70), w('B', 'yellow', -5, -1), w('C', 'red', -1, 1)];
+  assert.deepEqual(filterByWindow(ws, 'all', NOW).map(x => x.areaId), ['A', 'C']);
 });
 
-test('filterByWindow treats a warning ending exactly now as over', () => {
+test('filterByWindow: starting exactly now is in force, ending exactly now is over', () => {
+  assert.equal(filterByWindow([w('A', 'red', 0, 2)], 'now', NOW).length, 1);
   assert.equal(filterByWindow([w('A', 'red', -2, 0)], 'now', NOW).length, 0);
+  assert.equal(filterByWindow([w('A', 'red', -2, 0)], 'all', NOW).length, 0);
+});
+
+test('filterByWindow treats an unknown period as "now"', () => {
+  assert.deepEqual(filterByWindow([w('A', 'red', -1, 1), w('B', 'red', 1, 2)], 'semana', NOW).map(x => x.areaId), ['A']);
+});
+
+test('highestLevel picks the most severe, undefined when empty', () => {
+  assert.equal(highestLevel([w('A', 'yellow', 0, 1), w('B', 'red', 0, 1), w('C', 'orange', 0, 1)]), 'red');
+  assert.equal(highestLevel([]), undefined);
+});
+
+test('periodLevels colours each period by its highest level, none when empty', () => {
+  const ws = [
+    w('LSB', 'yellow', -1, 1), // in force
+    w('LSB', 'orange', 5, 9),  // within 24h
+    w('PTO', 'red', 30, 40),   // later: only "3 dias"
+  ];
+  assert.deepEqual(periodLevels(ws, '', NOW), { now: 'yellow', '24h': 'orange', all: 'red' });
+  // A chosen district narrows it, like the list.
+  assert.deepEqual(periodLevels(ws, 'PTO', NOW), { now: 'none', '24h': 'none', all: 'red' });
+  assert.deepEqual(periodLevels([], '', NOW), { now: 'none', '24h': 'none', all: 'none' });
 });
 
 test('filterByArea with empty id returns everything', () => {

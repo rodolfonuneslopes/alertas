@@ -10,7 +10,6 @@ services:
       LISTEN_ADDR: :8888
       IPMA_BASE_URL: https://api.ipma.pt
       POLL_INTERVAL: 5m
-      PUBLIC_URL: http://localhost:8888
       # Telegram subscriptions (optional): token from @BotFather.
       # TELEGRAM_BOT_TOKEN: "123456:ABC..."
       # Mock mode (no network calls; the image doesn't ship testdata, so

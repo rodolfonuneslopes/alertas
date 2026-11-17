@@ -15,8 +15,15 @@ import (
 
 // Sender is the part of the Telegram client the notifier needs.
 type Sender interface {
-	SendMessage(ctx context.Context, chatID int64, html string, markup *telegram.InlineKeyboardMarkup) error
+	SendMessage(ctx context.Context, chatID int64, html string, markup *telegram.InlineKeyboardMarkup) (int, error)
+	EditMessageText(ctx context.Context, chatID int64, messageID int, html string, markup *telegram.InlineKeyboardMarkup) error
+	DeleteMessage(ctx context.Context, chatID int64, messageID int) error
 }
+
+// deleteWindow is how old a message can be and still be deleted: Telegram
+// allows 48 h; the margin covers clock skew and a slow pass. Older ones are
+// edited down to a short "ended" note instead.
+const deleteWindow = 47 * time.Hour
 
 // sendGap paces messages to ~25/s, under Telegram's ~30/s bot limit.
 const sendGap = 40 * time.Millisecond
@@ -25,20 +32,20 @@ const maxAttempts = 3
 
 // Notifier turns each new snapshot into notifications.
 type Notifier struct {
-	store     *store.Store
-	sender    Sender
-	publicURL string
-	gap       time.Duration
-	sleep     func(context.Context, time.Duration) error
+	store  *store.Store
+	sender Sender
+	gap    time.Duration
+	sleep  func(context.Context, time.Duration) error
+	now    func() time.Time // the clock messages are written against ("Hoje", "Em vigor")
 
 	// sending makes the warnings and alerts pipelines (separate
 	// goroutines) take turns, so together they stay under Telegram's rate.
 	sending sync.Mutex
 }
 
-// New returns a Notifier. publicURL (may be empty) is linked from messages.
-func New(st *store.Store, sender Sender, publicURL string) *Notifier {
-	return &Notifier{store: st, sender: sender, publicURL: publicURL, gap: sendGap, sleep: sleepCtx}
+// New returns a Notifier.
+func New(st *store.Store, sender Sender) *Notifier {
+	return &Notifier{store: st, sender: sender, gap: sendGap, sleep: sleepCtx, now: time.Now}
 }
 
 // Process notifies subscribers about warnings in snap that are new or more
@@ -63,16 +70,30 @@ func (n *Notifier) Process(ctx context.Context, snap warnings.Snapshot) error {
 		byChat := Match(events, subs)
 		if len(byChat) > 0 {
 			log.Printf("notify: %d new/escalated warnings, %d chats to notify", len(events), len(byChat))
-			msgs := make(map[int64][]string, len(byChat))
+			msgs := make(map[int64][]Message, len(byChat))
 			for chat, ms := range byChat {
-				msgs[chat] = Render(NotificationHeader(len(ms)), ms, n.publicURL)
+				msgs[chat] = Render(NotificationHeader(len(ms)), ms, n.now())
 			}
 			if err := n.sendAll(ctx, msgs); err != nil {
 				return err // context cancelled: leave state unsaved so it's retried
 			}
 		}
 	}
-	return n.store.SaveWarningState(ctx, snap.Warnings, snap.FetchedAt)
+	if err := n.store.SaveWarningState(ctx, snap.Warnings, snap.FetchedAt); err != nil {
+		return err
+	}
+	ends := make(map[string]time.Time, len(snap.Warnings))
+	for _, w := range snap.Warnings {
+		if k := warnings.Key(w); w.End.After(ends[k]) {
+			ends[k] = w.End
+		}
+	}
+	if err := n.store.ExtendSent(ctx, KindWarning, ends); err != nil {
+		return err
+	}
+	// The warnings poll (every few minutes) also paces the clean-up of
+	// messages whose warnings and alerts have all ended.
+	return n.Cleanup(ctx)
 }
 
 // ProcessAlerts does for the site's own alerts what Process does for
@@ -94,20 +115,109 @@ func (n *Notifier) ProcessAlerts(ctx context.Context, snap forecast.Snapshot) er
 		byChat := MatchAlerts(events, snap.Rules, subs)
 		if len(byChat) > 0 {
 			log.Printf("notify: %d new/escalated alerts, %d chats to notify", len(events), len(byChat))
-			msgs := make(map[int64][]string, len(byChat))
+			msgs := make(map[int64][]Message, len(byChat))
 			for chat, ms := range byChat {
-				msgs[chat] = Render(NotificationHeader(len(ms)), ms, n.publicURL)
+				msgs[chat] = Render(NotificationHeader(len(ms)), ms, n.now())
 			}
 			if err := n.sendAll(ctx, msgs); err != nil {
 				return err
 			}
 		}
 	}
-	return n.store.SaveAlertState(ctx, snap.Alerts, snap.FetchedAt)
+	if err := n.store.SaveAlertState(ctx, snap.Alerts, snap.FetchedAt); err != nil {
+		return err
+	}
+	ends := make(map[string]time.Time, len(snap.Alerts))
+	for _, a := range snap.Alerts {
+		if k := forecast.Key(a); a.End.After(ends[k]) {
+			ends[k] = a.End
+		}
+	}
+	return n.store.ExtendSent(ctx, KindAlert, ends)
 }
 
-// sendAll sends each chat its messages, in chat order.
-func (n *Notifier) sendAll(ctx context.Context, byChat map[int64][]string) error {
+// Cleanup deletes the alert messages whose warnings and alerts have all
+// ended or been replaced by a newer message, so a chat doesn't fill up with
+// stale "Hoje" and "Em vigor". Past Telegram's deletion limit they're
+// edited down to a one-line note per warning instead. Neither makes the
+// phone notify.
+//
+// A message is tried once per pass. A transient failure (network, 429, 5xx)
+// ends the pass and leaves the rest for the next poll, rather than retrying
+// against a struggling API; a refusal is logged and the message forgotten.
+func (n *Notifier) Cleanup(ctx context.Context) error {
+	now := n.now()
+	done, err := n.store.DoneMessages(ctx, now)
+	if err != nil || len(done) == 0 {
+		return err
+	}
+	n.sending.Lock()
+	defer n.sending.Unlock()
+
+	deleted, edited := 0, 0
+	defer func() {
+		if deleted+edited > 0 {
+			log.Printf("notify: cleaned up %d ended messages (%d deleted, %d shortened)", deleted+edited, deleted, edited)
+		}
+	}()
+	gone := map[int64]bool{} // chats removed during this pass
+	for _, m := range done {
+		if gone[m.ChatID] {
+			continue
+		}
+		shortened, err := n.cleanOne(ctx, m, now)
+		if err == nil {
+			if shortened {
+				edited++
+			} else {
+				deleted++
+			}
+		}
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case telegram.IsTransient(err):
+			log.Printf("notify: clean-up paused until the next poll: %v", err)
+			return nil
+		case telegram.IsBlocked(err):
+			log.Printf("notify: chat %d blocked the bot or is gone; removing it", m.ChatID)
+			if _, err := n.store.DeleteChat(ctx, m.ChatID); err != nil {
+				log.Printf("notify: remove chat %d: %v", m.ChatID, err)
+			}
+			gone[m.ChatID] = true
+			continue // its messages went with it
+		case err != nil && !telegram.IsMessageGone(err):
+			log.Printf("notify: chat %d: can't clean up message %d, giving up: %v", m.ChatID, m.MessageID, err)
+		}
+		if err := n.store.ForgetSent(ctx, m.ChatID, m.MessageID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cleanOne deletes a message, or shortens it when it's too old to delete
+// (or Telegram refuses the deletion); shortened says which.
+func (n *Notifier) cleanOne(ctx context.Context, m store.SentMessage, now time.Time) (shortened bool, err error) {
+	if now.Sub(m.SentAt) < deleteWindow {
+		if err := n.sleep(ctx, n.gap); err != nil {
+			return false, err
+		}
+		err := n.sender.DeleteMessage(ctx, m.ChatID, m.MessageID)
+		if err == nil || telegram.IsMessageGone(err) || telegram.IsTransient(err) || telegram.IsBlocked(err) {
+			return false, err
+		}
+		// Refused ("can't be deleted"): shorten it instead.
+	}
+	if err := n.sleep(ctx, n.gap); err != nil {
+		return true, err
+	}
+	return true, n.sender.EditMessageText(ctx, m.ChatID, m.MessageID, FinishedText(m.Items, now), nil)
+}
+
+// sendAll sends each chat its messages, in chat order, and remembers them
+// for the clean-up.
+func (n *Notifier) sendAll(ctx context.Context, byChat map[int64][]Message) error {
 	n.sending.Lock()
 	defer n.sending.Unlock()
 	chats := make([]int64, 0, len(byChat))
@@ -119,7 +229,7 @@ func (n *Notifier) sendAll(ctx context.Context, byChat map[int64][]string) error
 	sent, failed := 0, 0
 	for _, chatID := range chats {
 		for _, msg := range byChat[chatID] {
-			err := n.send(ctx, chatID, msg)
+			id, err := n.send(ctx, chatID, msg.Text)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -136,6 +246,10 @@ func (n *Notifier) sendAll(ctx context.Context, byChat map[int64][]string) error
 				continue
 			}
 			sent++
+			// Losing track only means this message won't be cleaned up.
+			if err := n.store.RecordSent(ctx, chatID, id, n.now(), SentItems(msg.Items)); err != nil {
+				log.Printf("notify: chat %d: remember message %d: %v", chatID, id, err)
+			}
 		}
 	}
 	log.Printf("notify: sent %d messages, %d failed", sent, failed)
@@ -144,15 +258,16 @@ func (n *Notifier) sendAll(ctx context.Context, byChat map[int64][]string) error
 
 // send delivers one message, waiting out 429s and retrying transient
 // failures a couple of times.
-func (n *Notifier) send(ctx context.Context, chatID int64, msg string) error {
+func (n *Notifier) send(ctx context.Context, chatID int64, msg string) (int, error) {
 	var err error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if err = n.sleep(ctx, n.gap); err != nil {
-			return err
+			return 0, err
 		}
-		err = n.sender.SendMessage(ctx, chatID, msg, nil)
+		var id int
+		id, err = n.sender.SendMessage(ctx, chatID, msg, nil)
 		if err == nil || telegram.IsBlocked(err) {
-			return err
+			return id, err
 		}
 		wait, is429 := telegram.RetryAfter(err)
 		if !is429 {
@@ -160,11 +275,11 @@ func (n *Notifier) send(ctx context.Context, chatID int64, msg string) error {
 		}
 		if attempt < maxAttempts {
 			if err := n.sleep(ctx, wait); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
-	return err
+	return 0, err
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

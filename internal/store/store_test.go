@@ -210,6 +210,73 @@ func TestMigrateFromVersion1(t *testing.T) {
 	if _, err := s.AlertState(ctx); err != nil {
 		t.Errorf("alert_state missing after upgrade: %v", err)
 	}
+	if _, err := s.DoneMessages(ctx, time.Now()); err != nil {
+		t.Errorf("sent_messages missing after upgrade: %v", err)
+	}
+}
+
+func TestSentMessages(t *testing.T) {
+	s, _ := open(t)
+	t0 := time.Date(2026, 11, 6, 15, 0, 0, 0, time.UTC)
+	must(t, s.Subscribe(ctx, 1, "sintra", ipma.Yellow))
+	must(t, s.Subscribe(ctx, 2, "sintra", ipma.Yellow))
+	item := func(kind, key string, endH int) SentItem {
+		return SentItem{Kind: kind, Key: key, Label: key, End: t0.Add(time.Duration(endH) * time.Hour)}
+	}
+	ids := func(ms []SentMessage) (out []int) {
+		for _, m := range ms {
+			out = append(out, m.MessageID)
+		}
+		return out
+	}
+
+	// Message 10: wind until +3h. Message 11: wind and rain, rain until +6h.
+	must(t, s.RecordSent(ctx, 1, 10, t0, []SentItem{item("warning", "wind", 3)}))
+	must(t, s.RecordSent(ctx, 1, 11, t0.Add(time.Minute), []SentItem{item("warning", "rain", 6), item("alert", "dry", 2)}))
+	must(t, s.RecordSent(ctx, 2, 10, t0, []SentItem{item("warning", "wind", 3)})) // same id, other chat
+
+	done, err := s.DoneMessages(ctx, t0.Add(time.Hour))
+	must(t, err)
+	if len(done) != 0 {
+		t.Errorf("nothing has ended yet: %+v", done)
+	}
+	// At +4h wind is over (both chats); message 11 still has rain.
+	done, _ = s.DoneMessages(ctx, t0.Add(4*time.Hour))
+	if len(done) != 2 || done[0].ChatID != 1 || done[1].ChatID != 2 || ids(done)[0] != 10 {
+		t.Errorf("want message 10 in both chats: %+v", done)
+	}
+	if it := done[0].Items; len(it) != 1 || it[0].Key != "wind" || !it[0].End.Equal(t0.Add(3*time.Hour)) || it[0].Replaced {
+		t.Errorf("items: %+v", it)
+	}
+
+	// IPMA extends the rain; the dry alert is untouched by a warning extension.
+	must(t, s.ExtendSent(ctx, "warning", map[string]time.Time{"rain": t0.Add(9 * time.Hour), "dry": t0.Add(20 * time.Hour)}))
+	must(t, s.ExtendSent(ctx, "warning", map[string]time.Time{"rain": t0.Add(5 * time.Hour)})) // never earlier
+	if done, _ := s.DoneMessages(ctx, t0.Add(8*time.Hour)); len(done) != 2 {
+		t.Errorf("rain extended to +9h, message 11 isn't done: %+v", done)
+	}
+	if done, _ := s.DoneMessages(ctx, t0.Add(9*time.Hour)); len(done) != 3 || ids(done)[2] != 11 || len(done[2].Items) != 2 {
+		t.Errorf("at +9h message 11 is done too, with both items: %+v", done)
+	}
+
+	// A newer message about the rain replaces message 11's copy; the dry
+	// alert has ended, so 11 is done right away. Only in that chat.
+	must(t, s.RecordSent(ctx, 1, 12, t0.Add(2*time.Hour), []SentItem{item("warning", "rain", 9)}))
+	done, _ = s.DoneMessages(ctx, t0.Add(4*time.Hour))
+	if got := ids(done); len(got) != 3 || got[2] != 11 || !done[2].Items[0].Replaced {
+		t.Errorf("message 11 replaced by 12: %+v", done)
+	}
+
+	must(t, s.ForgetSent(ctx, 1, 10))
+	if done, _ := s.DoneMessages(ctx, t0.Add(4*time.Hour)); len(done) != 2 {
+		t.Errorf("forgotten message still listed: %+v", done)
+	}
+	// /parar takes the chat's messages with it.
+	_, err = s.DeleteChat(ctx, 2)
+	must(t, err)
+	if done, _ := s.DoneMessages(ctx, t0.Add(4*time.Hour)); len(done) != 1 || done[0].MessageID != 11 {
+		t.Errorf("chat 2's messages should be gone: %+v", done)
+	}
 }
 
 func must(t *testing.T, err error) {

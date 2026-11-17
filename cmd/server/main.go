@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -34,7 +33,6 @@ const minForecastInterval = time.Hour
 func main() {
 	addr := envOrDefault("LISTEN_ADDR", ":8888")
 	interval := pollInterval()
-	publicURL := strings.TrimRight(os.Getenv("PUBLIC_URL"), "/")
 
 	mock := os.Getenv("IPMA_MOCK") == "true"
 	baseURL := envOrDefault("IPMA_BASE_URL", "https://api.ipma.pt")
@@ -76,7 +74,7 @@ func main() {
 		}
 
 		tg := telegram.New(token, os.Getenv("TELEGRAM_API_URL"))
-		notifier := notify.New(st, tg, publicURL)
+		notifier := notify.New(st, tg)
 		// Runs on the poller's goroutine after each successful poll, so
 		// notifications never overlap and the poller can't outrun them.
 		poller.OnUpdate(func(s warnings.Snapshot) {
@@ -92,7 +90,7 @@ func main() {
 			})
 		}
 
-		b := bot.New(tg, st, poller, botAlerts, publicURL)
+		b := bot.New(tg, st, poller, botAlerts)
 		workers.Add(2)
 		go func() {
 			defer workers.Done()

@@ -64,14 +64,14 @@ func TestMatchAlerts(t *testing.T) {
 func TestAlertsLookLikeWarnings(t *testing.T) {
 	subs := []store.Subscription{{ChatID: 1, Concelho: "beja", MinLevel: ipma.Yellow}}
 	ms := MatchAlerts([]forecast.Event{{Kind: forecast.New, Alert: alert("beja", forecast.Dry, ipma.Orange, 28.5)}}, forecast.DefaultRules, subs)[1]
-	want := "🟠 <b>Aviso laranja · Humidade baixa</b>\nDistrito de Beja (Beja)\nsex 06, 15:00–18:00\nValores mínimos previstos: Beja 28,5 %."
-	if got := FormatWarning(ms[0]); got != want {
+	want := "🟠 <b>Aviso laranja · Humidade baixa</b>\nDistrito de Beja (Beja)\n🕒 Hoje, das 15:00 às 18:00\nValores mínimos previstos: Beja 28,5 %."
+	if got := FormatWarning(ms[0], morning); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 
 	esc := []forecast.Event{{Kind: forecast.Escalated, PrevLevel: ipma.Yellow, Alert: alert("beja", forecast.Dry, ipma.Red, 17)}}
 	ms = MatchAlerts(esc, forecast.DefaultRules, subs)[1]
-	if got := FormatWarning(ms[0]); !strings.HasPrefix(got, "🔴 <b>Agravado para vermelho · Humidade baixa</b> (era amarelo)\n") {
+	if got := FormatWarning(ms[0], morning); !strings.HasPrefix(got, "🔴 <b>Agravado para vermelho · Humidade baixa</b> (era amarelo)\n") {
 		t.Errorf("escalation: %q", got)
 	}
 }
@@ -80,12 +80,36 @@ func TestCurrent_MixesWarningsAndAlerts(t *testing.T) {
 	subs := []store.Subscription{{ChatID: 1, Concelho: "beja", MinLevel: ipma.Yellow}}
 	ws := []ipma.Warning{warning("BJA", ipma.Yellow, "Nevoeiro", 0, 3), warning("LSB", ipma.Red, "Vento", 0, 3)}
 	as := []forecast.Alert{alert("beja", forecast.Dry, ipma.Orange, 25), alert("serpa", forecast.Dry, ipma.Red, 15)}
-	got := Current(ws, as, forecast.DefaultRules, subs, 1)
+	now := t0.Add(time.Hour)
+	got := Current(ws, as, forecast.DefaultRules, subs, 1, now)
 	if len(got) != 2 || got[0].Warning.Type != "Humidade baixa" || got[1].Warning.Type != "Nevoeiro" {
 		t.Errorf("want Beja's humidity (orange) then fog (yellow): %+v", got)
 	}
-	if got := Current(ws, nil, nil, subs, 1); len(got) != 1 {
+	if got := Current(ws, nil, nil, subs, 1, now); len(got) != 1 {
 		t.Errorf("without alerts, the warnings alone: %+v", got)
+	}
+}
+
+func TestCurrent_EverythingNotEnded(t *testing.T) {
+	subs := []store.Subscription{{ChatID: 1, Concelho: "beja", MinLevel: ipma.Yellow}}
+	ws := []ipma.Warning{
+		warning("BJA", ipma.Yellow, "Nevoeiro", -1, 2), // in force
+		warning("BJA", ipma.Red, "Vento", 5, 9),        // issued ahead: starts later
+		warning("BJA", ipma.Orange, "Chuva", -5, -1),   // over
+	}
+	later := alert("beja", forecast.Dry, ipma.Orange, 25)
+	later.Start, later.End = t0.Add(20*time.Hour), t0.Add(24*time.Hour)
+	got := Current(ws, []forecast.Alert{later}, forecast.DefaultRules, subs, 1, t0)
+	var types []string
+	for _, m := range got {
+		types = append(types, m.Warning.Type)
+	}
+	if strings.Join(types, ",") != "Vento,Humidade baixa,Nevoeiro" {
+		t.Errorf("want in force and upcoming, most severe first, not the ended one: %v", types)
+	}
+	// Ending exactly now is over.
+	if got := Current([]ipma.Warning{warning("BJA", ipma.Yellow, "Chuva", -1, 0)}, nil, nil, subs, 1, t0); len(got) != 0 {
+		t.Errorf("boundary: %+v", got)
 	}
 }
 
@@ -133,8 +157,8 @@ func TestProcessAlerts(t *testing.T) {
 
 	// Restart: nothing repeats.
 	before := len(fs.sent[1])
-	n2 := New(st, fs, "")
-	n2.sleep = n.sleep
+	n2 := New(st, fs)
+	n2.sleep, n2.now = n.sleep, n.now
 	must(t, n2.ProcessAlerts(ctx, all))
 	if len(fs.sent[1]) != before {
 		t.Errorf("restart re-notified: %v", fs.sent[1][before:])

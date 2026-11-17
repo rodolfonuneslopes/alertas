@@ -25,7 +25,7 @@ import (
 // API is the part of the Telegram client the bot uses.
 type API interface {
 	GetUpdates(ctx context.Context, offset int64, timeout time.Duration) ([]telegram.Update, error)
-	SendMessage(ctx context.Context, chatID int64, html string, markup *telegram.InlineKeyboardMarkup) error
+	SendMessage(ctx context.Context, chatID int64, html string, markup *telegram.InlineKeyboardMarkup) (int, error)
 	EditMessageText(ctx context.Context, chatID int64, messageID int, html string, markup *telegram.InlineKeyboardMarkup) error
 	AnswerCallbackQuery(ctx context.Context, id, text string) error
 }
@@ -43,17 +43,16 @@ type AlertSnapshots interface {
 
 // Bot handles Telegram updates.
 type Bot struct {
-	api       API
-	store     *store.Store
-	snaps     Snapshots
-	alerts    AlertSnapshots // nil when the site's alerts are turned off (FORECAST_INTERVAL=off)
-	publicURL string
+	api    API
+	store  *store.Store
+	snaps  Snapshots
+	alerts AlertSnapshots // nil when the site's alerts are turned off (FORECAST_INTERVAL=off)
 }
 
 // New returns a Bot; call Run to start receiving updates. alerts may be
 // nil: then only IPMA's warnings are shown.
-func New(api API, st *store.Store, snaps Snapshots, alerts AlertSnapshots, publicURL string) *Bot {
-	return &Bot{api: api, store: st, snaps: snaps, alerts: alerts, publicURL: publicURL}
+func New(api API, st *store.Store, snaps Snapshots, alerts AlertSnapshots) *Bot {
+	return &Bot{api: api, store: st, snaps: snaps, alerts: alerts}
 }
 
 // Commands is the "/" menu published to Telegram, in display order.
@@ -62,7 +61,7 @@ var (
 	Commands     = map[string]string{
 		"subscrever": "Escolher um concelho",
 		"listar":     "Ver e remover os seus concelhos",
-		"avisos":     "Avisos atuais para os seus concelhos",
+		"avisos":     "Avisos em vigor e previstos para os seus concelhos",
 		"parar":      "Deixar de receber e apagar os seus dados",
 		"ajuda":      "Como funciona",
 	}
@@ -241,9 +240,6 @@ func (b *Bot) helpText() string {
 	s.WriteString("(só Portugal continental).\n\n")
 	s.WriteString("Privacidade: guardamos só o identificador desta conversa e os concelhos escolhidos. /parar apaga tudo.\n\n")
 	s.WriteString("Dados: IPMA.")
-	if b.publicURL != "" {
-		fmt.Fprintf(&s, "\n<a href=\"%s\">Mapa e lista de alertas</a>", html.EscapeString(b.publicURL))
-	}
 	return s.String()
 }
 
@@ -314,7 +310,7 @@ func (b *Bot) subscribe(ctx context.Context, chat int64, msg int, c ipma.Concelh
 		return nil
 	}
 	sub := []store.Subscription{{ChatID: chat, Concelho: c.ID, MinLevel: level}}
-	return b.sendCurrent(ctx, chat, sub, "<b>Avisos em vigor ou previstos</b>", "")
+	return b.sendCurrent(ctx, chat, sub, "<b>Avisos em vigor e previstos</b>", "")
 }
 
 func (b *Bot) showList(ctx context.Context, chat int64, msg int) error {
@@ -350,12 +346,13 @@ func (b *Bot) showCurrent(ctx context.Context, chat int64) error {
 	if len(subs) == 0 {
 		return b.send(ctx, chat, "Ainda não segue nenhum concelho. Escreva o nome do seu concelho ou use /subscrever.", nil)
 	}
-	return b.sendCurrent(ctx, chat, subs, "<b>Avisos em vigor ou previstos para os seus concelhos</b>",
+	return b.sendCurrent(ctx, chat, subs, "<b>Avisos em vigor e previstos para os seus concelhos</b>",
 		"Sem avisos para os seus concelhos neste momento. 🌤️")
 }
 
-// sendCurrent sends the warnings and the site's own alerts that match subs,
-// together; when there are none it sends empty (if not "").
+// sendCurrent sends the warnings and the site's own alerts that match subs
+// and haven't ended (in force or upcoming), together; when there are none it
+// sends empty (if not "").
 func (b *Bot) sendCurrent(ctx context.Context, chat int64, subs []store.Subscription, header, empty string) error {
 	snap, ok := b.snaps.Snapshot()
 	if !ok {
@@ -371,16 +368,23 @@ func (b *Bot) sendCurrent(ctx context.Context, chat int64, subs []store.Subscrip
 			alerts, rules = as.Alerts, as.Rules
 		}
 	}
-	ms := notify.Current(snap.Warnings, alerts, rules, subs, chat)
+	now := time.Now()
+	ms := notify.Current(snap.Warnings, alerts, rules, subs, chat, now)
 	if len(ms) == 0 {
 		if empty == "" {
 			return nil
 		}
 		return b.send(ctx, chat, empty, nil)
 	}
-	for _, text := range notify.Render(header, ms, b.publicURL) {
-		if err := b.send(ctx, chat, text, nil); err != nil {
+	for _, m := range notify.Render(header, ms, now) {
+		id, err := b.api.SendMessage(ctx, chat, m.Text, nil)
+		if err != nil {
 			return err
+		}
+		// Cleaned up with the notifications once everything in it ends; a
+		// newer copy of a notification (this one) replaces the older one.
+		if err := b.store.RecordSent(ctx, chat, id, now, notify.SentItems(m.Items)); err != nil {
+			log.Printf("bot: chat %d: remember message %d: %v", chat, id, err)
 		}
 	}
 	return nil
@@ -389,7 +393,8 @@ func (b *Bot) sendCurrent(ctx context.Context, chat int64, subs []store.Subscrip
 // --- Helpers ---
 
 func (b *Bot) send(ctx context.Context, chat int64, text string, kb *telegram.InlineKeyboardMarkup) error {
-	return b.api.SendMessage(ctx, chat, text, kb)
+	_, err := b.api.SendMessage(ctx, chat, text, kb)
+	return err
 }
 
 // show edits msg in place when there is one (button presses), and falls

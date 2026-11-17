@@ -60,6 +60,30 @@ func IsBlocked(err error) bool {
 	return apiErr.Code == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), "chat not found")
 }
 
+// IsMessageGone reports whether err means the message to edit or delete no
+// longer exists (the user deleted it, or cleared the chat): nothing to do.
+func IsMessageGone(err error) bool {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest {
+		return false
+	}
+	d := strings.ToLower(apiErr.Description)
+	return strings.Contains(d, "message to delete not found") || strings.Contains(d, "message to edit not found")
+}
+
+// IsTransient reports whether err is worth trying again later: a network
+// failure, a 429, or a server error. Any other API error is a refusal.
+func IsTransient(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return true
+	}
+	return apiErr.Code == http.StatusTooManyRequests || apiErr.Code >= 500
+}
+
 // RetryAfter returns how long Telegram asked us to wait, if err is a 429.
 func RetryAfter(err error) (time.Duration, bool) {
 	var apiErr *APIError
@@ -192,8 +216,9 @@ func (c *Client) GetUpdates(ctx context.Context, offset int64, timeout time.Dura
 	return updates, err
 }
 
-// SendMessage sends an HTML-formatted message, optionally with buttons.
-func (c *Client) SendMessage(ctx context.Context, chatID int64, html string, markup *InlineKeyboardMarkup) error {
+// SendMessage sends an HTML-formatted message, optionally with buttons, and
+// returns its message id (so it can be edited or deleted later).
+func (c *Client) SendMessage(ctx context.Context, chatID int64, html string, markup *InlineKeyboardMarkup) (int, error) {
 	params := map[string]any{
 		"chat_id":              chatID,
 		"text":                 html,
@@ -203,7 +228,15 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, html string, mar
 	if markup != nil {
 		params["reply_markup"] = markup
 	}
-	return c.call(ctx, "sendMessage", params, nil)
+	var m Message
+	err := c.call(ctx, "sendMessage", params, &m)
+	return m.MessageID, err
+}
+
+// DeleteMessage deletes one of the bot's messages. Telegram only allows it
+// for messages sent less than 48 hours ago; older ones can still be edited.
+func (c *Client) DeleteMessage(ctx context.Context, chatID int64, messageID int) error {
+	return c.call(ctx, "deleteMessage", map[string]any{"chat_id": chatID, "message_id": messageID}, nil)
 }
 
 // EditMessageText replaces a message's text and buttons (used to step

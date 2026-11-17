@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"fmt"
 	"html"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ import (
 )
 
 // maxMessageLen keeps messages under Telegram's 4096-character limit, with
-// room for the header and footer.
+// room to spare.
 const maxMessageLen = 3800
 
 var (
@@ -65,27 +64,107 @@ func joinPT(parts []string) string {
 	return strings.Join(parts[:len(parts)-1], ", ") + " e " + parts[len(parts)-1]
 }
 
-// formatWindow renders a time window in Portuguese time, matching the
-// website: "sex 06, 15:00–18:00" or "sex 06, 15:00 → sáb 07, 00:00".
-func formatWindow(start, end time.Time) string {
-	loc := time.UTC
+// formatWindow renders when a warning happens, relative to now, in
+// Portuguese time, so the reader doesn't confuse it with the time Telegram
+// shows for the message (≈ when it was issued):
+//
+//	🕒 Hoje, das 15:00 às 18:00
+//	🕒 Amanhã (sáb 07), das 15:00 às 21:00
+//	🕒 Hoje às 22:00 até amanhã às 06:00
+//	🕒 Em vigor até às 18:00
+func formatWindow(start, end, now time.Time) string {
+	loc := lisbon()
+	s, e, n := start.In(loc), end.In(loc), now.In(loc)
+	var out string
+	switch {
+	case !s.After(n) && e.After(n): // already in force
+		if sameDay(e, n) {
+			out = "Em vigor até " + at(e)
+		} else {
+			out = "Em vigor até " + dayName(e, n) + " " + at(e)
+		}
+	case sameDay(s, e):
+		out = startDay(s, n) + ", " + from(s) + " " + s.Format("15:04") + " " + at(e)
+	default: // crosses midnight
+		out = startDay(s, n) + " " + at(s) + " até " + dayName(e, n) + " " + at(e)
+	}
+	return "🕒 " + out
+}
+
+// lisbon is mainland Portugal's time zone (UTC if the database lacks it,
+// which time/tzdata prevents).
+func lisbon() *time.Location {
 	if l, err := time.LoadLocation(ipma.TimeZone); err == nil {
-		loc = l
+		return l
 	}
-	s, e := start.In(loc), end.In(loc)
-	day := func(t time.Time) string { return fmt.Sprintf("%s %02d", weekdays[t.Weekday()], t.Day()) }
-	out := fmt.Sprintf("%s, %s → %s, %s", day(s), s.Format("15:04"), day(e), e.Format("15:04"))
-	if day(s) == day(e) && s.YearDay() == e.YearDay() {
-		out = fmt.Sprintf("%s, %s–%s", day(s), s.Format("15:04"), e.Format("15:04"))
+	return time.UTC
+}
+
+// dayName is "hoje", "amanhã" or "sáb 07".
+func dayName(t, now time.Time) string {
+	switch {
+	case sameDay(t, now):
+		return "hoje"
+	case sameDay(t, now.AddDate(0, 0, 1)):
+		return "amanhã"
 	}
-	return out
+	return shortDay(t)
+}
+
+// startDay opens the line: "Hoje", "Amanhã (sáb 07)" (the date too, since
+// "amanhã" is easy to misread late at night) or "Dom 08".
+func startDay(t, now time.Time) string {
+	if sameDay(t, now.AddDate(0, 0, 1)) {
+		return "Amanhã (" + shortDay(t) + ")"
+	}
+	return capitalize(dayName(t, now))
+}
+
+func shortDay(t time.Time) string { return fmt.Sprintf("%s %02d", weekdays[t.Weekday()], t.Day()) }
+
+func sameDay(a, b time.Time) bool {
+	return a.Year() == b.Year() && a.YearDay() == b.YearDay()
+}
+
+// at is "às 15:00", but "à 01:00": one o'clock is singular in Portuguese.
+func at(t time.Time) string {
+	if t.Hour() == 1 {
+		return "à " + t.Format("15:04")
+	}
+	return "às " + t.Format("15:04")
+}
+
+// from is the matching "das 15:00" / "da 01:00", without the time.
+func from(t time.Time) string {
+	if t.Hour() == 1 {
+		return "da"
+	}
+	return "das"
+}
+
+func capitalize(s string) string {
+	r := []rune(s)
+	if len(r) == 0 {
+		return s
+	}
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
 // Matched is an event together with the chat's concelhos it affects.
 type Matched struct {
 	warnings.Event
 	Concelhos []string // labels, in subscription order
+	Ref       Ref      // what it is, to clean up its message once it ends
 }
+
+// Ref identifies what a message is about across polls: an IPMA warning
+// (warnings.Key) or one of the site's alerts (forecast.Key).
+type Ref struct{ Kind, Key string }
+
+const (
+	KindWarning = "warning"
+	KindAlert   = "alert"
+)
 
 // Match assigns events to chats: a chat gets an event when one of its
 // concelhos is in the event's area and the level meets that subscription's
@@ -113,7 +192,7 @@ func Match(events []warnings.Event, subs []store.Subscription) map[int64][]Match
 				continue
 			}
 			index[sub.ChatID][k] = len(out[sub.ChatID])
-			out[sub.ChatID] = append(out[sub.ChatID], Matched{Event: ev, Concelhos: []string{c.Label}})
+			out[sub.ChatID] = append(out[sub.ChatID], Matched{Event: ev, Concelhos: []string{c.Label}, Ref: Ref{KindWarning, k}})
 		}
 	}
 	for _, ms := range out {
@@ -133,8 +212,9 @@ func sortMatched(ms []Matched) {
 	})
 }
 
-// FormatWarning renders one warning as an HTML block for Telegram.
-func FormatWarning(m Matched) string {
+// FormatWarning renders one warning as an HTML block for Telegram; now
+// makes its time line relative ("Hoje", "Amanhã", "Em vigor até").
+func FormatWarning(m Matched, now time.Time) string {
 	w := m.Warning
 	var b strings.Builder
 	emoji := levelEmoji[w.Level]
@@ -143,59 +223,78 @@ func FormatWarning(m Matched) string {
 	} else {
 		fmt.Fprintf(&b, "%s <b>Aviso %s · %s</b>\n", emoji, levelName[w.Level], html.EscapeString(w.Type))
 	}
-	area := AreaPhrase(w.AreaID)
-	area = strings.ToUpper(area[:1]) + area[1:]
-	fmt.Fprintf(&b, "%s (%s)\n", html.EscapeString(area), html.EscapeString(joinPT(m.Concelhos)))
-	b.WriteString(formatWindow(w.Start, w.End))
+	fmt.Fprintf(&b, "%s\n", html.EscapeString(placeLine(m)))
+	b.WriteString(formatWindow(w.Start, w.End, now))
 	if w.Text != "" {
 		b.WriteString("\n" + html.EscapeString(w.Text))
 	}
 	return b.String()
 }
 
-// Render builds the messages for one chat: a header, the warning blocks,
-// and a link to the site, split so no message exceeds Telegram's limit.
-func Render(header string, ms []Matched, publicURL string) []string {
+// placeLine is "Distrito de Lisboa (Sintra e Cascais)".
+func placeLine(m Matched) string {
+	return capitalize(AreaPhrase(m.Warning.AreaID)) + " (" + joinPT(m.Concelhos) + ")"
+}
+
+// Message is one Telegram message and the warnings in it.
+type Message struct {
+	Text  string
+	Items []Matched
+}
+
+// Render builds the messages for one chat: a header and the warning blocks,
+// split so no message exceeds Telegram's limit. No link to the site (owner's
+// decision, 2026-11-13).
+func Render(header string, ms []Matched, now time.Time) []Message {
 	if len(ms) == 0 {
 		return nil
 	}
-	footer := ""
-	if publicURL != "" {
-		link := publicURL
-		areas := map[string]bool{}
-		for _, m := range ms {
-			areas[m.Warning.AreaID] = true
-		}
-		if len(areas) == 1 {
-			link += "/?area=" + url.QueryEscape(ms[0].Warning.AreaID)
-		}
-		footer = fmt.Sprintf("\n\n<a href=\"%s\">Ver no mapa</a>", html.EscapeString(link))
-	}
-	blocks := make([]string, len(ms))
-	for i, m := range ms {
-		blocks[i] = FormatWarning(m)
-	}
-	return pack(header, blocks, footer)
-}
-
-// pack joins blocks into as few messages as fit Telegram's limit: the
-// header opens the first message and the footer closes the last.
-func pack(header string, blocks []string, footer string) []string {
-	var msgs []string
+	var out []Message
 	var cur strings.Builder
+	var items []Matched
 	cur.WriteString(header)
-	for _, block := range blocks {
-		if cur.Len() > 0 && cur.Len()+len(block)+2 > maxMessageLen {
-			msgs = append(msgs, cur.String())
+	for _, m := range ms {
+		block := FormatWarning(m, now)
+		if len(items) > 0 && cur.Len()+len(block)+2 > maxMessageLen {
+			out = append(out, Message{Text: cur.String(), Items: items})
 			cur.Reset()
+			items = nil
 		}
 		if cur.Len() > 0 {
 			cur.WriteString("\n\n")
 		}
 		cur.WriteString(block)
+		items = append(items, m)
 	}
-	cur.WriteString(footer)
-	return append(msgs, cur.String())
+	return append(out, Message{Text: cur.String(), Items: items})
+}
+
+// SentItems is what to remember about a sent message's warnings: the label
+// is what the message shrinks to if it ends up too old to delete.
+func SentItems(ms []Matched) []store.SentItem {
+	loc := lisbon()
+	out := make([]store.SentItem, len(ms))
+	for i, m := range ms {
+		w := m.Warning
+		label := fmt.Sprintf("Aviso %s · %s\n%s, %s", levelName[w.Level], w.Type, placeLine(m), shortDay(w.Start.In(loc)))
+		out[i] = store.SentItem{Kind: m.Ref.Kind, Key: m.Ref.Key, Label: label, End: w.End}
+	}
+	return out
+}
+
+// FinishedText replaces a message Telegram no longer lets the bot delete
+// (over 48 h old): one short entry per warning, saying it ended or that a
+// newer message replaced it.
+func FinishedText(items []store.SentItem, now time.Time) string {
+	parts := make([]string, len(items))
+	for i, it := range items {
+		status := "✅ <b>Terminado</b>"
+		if it.Replaced && it.End.After(now) {
+			status = "🔁 <b>Atualizado</b> (ver mensagem mais recente)"
+		}
+		parts[i] = status + " · " + html.EscapeString(it.Label)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // NotificationHeader is the first line of a notification with n warnings.

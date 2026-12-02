@@ -539,11 +539,13 @@ working files and are not in the repository.
   and published on 2026-11-17; reconciled.
 - GitHub side done: topics added, "delete head branches on merge" on.
   PR #6 opened; its CI run passed.
-- STOP POINT (left to the owner): merge PR #6; delete the 5 merged
-  branches (alerts-like-warnings, humidity-alerts-in-list, mainland-only,
-  site-and-telegram-polish, subscribe-button); make the repo public; then
-  turn on secret scanning + push protection, Dependabot alerts + security
-  updates, private vulnerability reporting, and a ruleset on main
-  (require a PR and the CI `test` check, block force pushes/deletion).
-  The ghcr.io package's visibility is set separately, in the package's
-  settings page.
+- PR #6 merged; the owner deleted the 5 merged branches. Then, at the
+  owner's go-ahead: repo made **public**; secret scanning + push
+  protection, Dependabot alerts + security updates and private
+  vulnerability reporting on; ruleset "main" (no deletion, no force push,
+  PR required with 0 approvals, CI check `test` required). Verified via
+  the API.
+- Dependabot opened PR #7 at once (modernc.org/sqlite 1.61.1 → 1.63.0):
+  checked, it leaves the `go` line at 1.26.0.
+- Still the owner's: make the ghcr.io package public (package settings
+  page only; no `gh` command for it), if the cluster pulls anonymously.

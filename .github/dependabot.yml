@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Go modules. A new modernc.org/sqlite can need a newer Go; Dependabot
+  # would then raise the go line in go.mod, which needs the owner's OK
+  # (see CLAUDE.md), so review those PRs rather than merging on green.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+# No docker ecosystem on purpose: it would propose new golang:1.x build
+# images, i.e. Go version bumps, which are the owner's call.

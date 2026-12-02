@@ -13,9 +13,14 @@ import (
 
 const (
 	// UserAgent identifies us to IPMA (CLAUDE.md: be a polite API citizen).
-	UserAgent    = "alertas/1.0 (github.com/rodolfonuneslopes/alertas)"
+	UserAgent    = "alertas/0.1 (github.com/rodolfonuneslopes/alertas)"
 	warningsPath = "/open-data/forecast/warnings/warnings_www.json"
 	feedLayout   = "2006-01-02T15:04:05"
+
+	// MaxResponseBytes caps what is read from an IPMA response. The feeds
+	// are about 40 KB; a larger body is cut off and then fails to decode,
+	// rather than filling memory if something upstream goes wrong.
+	MaxResponseBytes = 4 << 20
 )
 
 // FeedLocation is the timezone the feed's startTime/endTime are written in.
@@ -106,7 +111,7 @@ func (c *client) Warnings(ctx context.Context) ([]Warning, error) {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return nil, fmt.Errorf("upstream returned %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
-	return Decode(resp.Body)
+	return Decode(io.LimitReader(resp.Body, MaxResponseBytes))
 }
 
 // Decode parses a warnings feed in IPMA's format.

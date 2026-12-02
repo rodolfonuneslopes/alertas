@@ -12,15 +12,15 @@ Sibling of [fogos](https://github.com/rodolfonuneslopes/fogos), built the same
 way: one Go binary that serves an embedded vanilla-JS SPA and talks to the
 upstream API on the browser's behalf.
 
-> **Status:** the list, map and Telegram subscriptions work. Deployment to the
-> homelab cluster is next; see [PROGRESS.md](PROGRESS.md).
+> **Status:** v0.1.0. The list, map, Telegram subscriptions and low-humidity
+> alerts work. See [PROGRESS.md](PROGRESS.md) for what's next.
 
 ## Features
 
 - **Grouped by level**: Vermelho → Laranja → Amarelo, in collapsible groups that keep their open/closed state across refreshes.
 - **Period**: Agora (in force now, the default), Próximas 24h, or 3 dias (everything IPMA has issued, up to about 3 days ahead), remembered in the browser. The list and the map follow it; a warning disappears once it ends. Each button has a dot in the highest level that period would show (green: none).
 - **Light and dark**: follows the device's setting; the ☀️/🌙 button (top right) switches and is remembered in the browser.
-- **Map**: the 18 mainland districts, coloured by the highest warning level in force. Click (or Tab + Enter) a district to filter the list; click it again to clear.
+- **Map**: the 18 mainland districts, coloured by the highest warning level in the chosen period. Click (or Tab + Enter) a district to filter the list; click it again to clear.
 - **Area filter**: the 18 districts. Times are shown in Lisbon time.
 - **Telegram alerts per concelho**: subscribe to one or more concelhos with a minimum level (Amarelo+, Laranja+ or only Vermelho) and get a message when a warning is issued or escalated for it. Once a warning ends (or a newer message replaces it), the bot deletes its message, so the chat doesn't fill up with stale ones; past Telegram's 48-hour limit it shortens it to "✅ Terminado" instead. See [Telegram subscriptions](#telegram-subscriptions).
 - **Low-humidity alerts**: the site's own thresholds, applied to IPMA's hourly forecast for every concelho (IPMA has no humidity warning). Treated exactly like IPMA's warnings: listed and mapped together on the site (one card per district and day), and sent to Telegram subscribers in the same format. See [Extra alerts](#extra-alerts).
@@ -143,8 +143,34 @@ The 278 mainland concelhos: `id` (slug, used in deep links), `ine`, `name`, `lab
 
 Always `200 ok` while the process is up, even if IPMA is unreachable.
 
+## Known limitations
+
+- **Time zone of IPMA's warnings is unverified.** The feed's times carry no
+  offset; they are read as UTC, which IPMA's forecast pages use. Lisbon is on
+  UTC in winter, so this can only be confirmed during summer time (UTC+1). If
+  it turns out wrong, warning times would be off by an hour from April to
+  October.
+- **The humidity alerts rely on an undocumented IPMA file**
+  (`public-data/forecast/aggregate`). If IPMA changes it, those alerts stop;
+  IPMA's own warnings are unaffected.
+- **Mainland Portugal only.** Madeira and the Azores are deliberately not
+  covered.
+- **One instance only**, because of Telegram's `getUpdates` and SQLite.
+
+## Contributing and security
+
+Bug reports and suggestions are welcome as
+[issues](https://github.com/rodolfonuneslopes/alertas/issues). This is a small
+personal project, so please open an issue before starting on a pull request.
+To report a security problem, see [SECURITY.md](SECURITY.md).
+
 ## License
 
-[Apache License 2.0](LICENSE). Weather warnings courtesy of
-[IPMA](https://www.ipma.pt). Map data from [Natural Earth](https://www.naturalearthdata.com/).
-Styled with [Pico CSS](https://picocss.com/).
+Copyright 2026 Rodolfo Lopes. Licensed under the
+[Apache License 2.0](LICENSE).
+
+- Weather warnings and forecasts: [IPMA](https://www.ipma.pt).
+- Map: [Natural Earth](https://www.naturalearthdata.com/) (public domain).
+- Concelhos and their districts: [DGT](https://www.dgterritorio.gov.pt/)'s
+  CAOP and [INE](https://www.ine.pt/) codes, via [GeoAPI.pt](https://geoapi.pt/).
+- Styled with [Pico CSS](https://picocss.com/) (MIT).

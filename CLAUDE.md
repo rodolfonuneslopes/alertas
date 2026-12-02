@@ -20,7 +20,7 @@ mid-task. Commit only when the user asks.
 `alertas` shows **IPMA weather warnings for mainland Portugal** (list + coloured
 map; Madeira and the Azores are deliberately not covered) and
 sends new warnings to **Telegram subscribers who pick a concelho**. It is the
-sibling of `fogos` (`~/git/fogos/fogos`), and follows the same conventions.
+sibling of [`fogos`](https://github.com/rodolfonuneslopes/fogos), and follows the same conventions.
 The full plan lives in `PROGRESS.md` → "Plan".
 
 Non-commercial, public-interest. Be a polite API citizen.

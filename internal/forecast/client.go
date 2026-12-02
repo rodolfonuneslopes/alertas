@@ -85,7 +85,7 @@ func (c *HTTPClient) Forecast(ctx context.Context, locationID int) ([]Point, err
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return nil, fmt.Errorf("location %d: upstream returned %d: %s", locationID, resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
-	points, err := Decode(resp.Body)
+	points, err := Decode(io.LimitReader(resp.Body, ipma.MaxResponseBytes))
 	if err != nil {
 		return nil, fmt.Errorf("location %d: %w", locationID, err)
 	}

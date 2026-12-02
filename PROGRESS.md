@@ -1,10 +1,12 @@
 # PROGRESS.md — alertas
 
-_Last updated: 2026-11-06_
+_Last updated: 2026-12-02_
 
 ## Current state
 
-Phases 1, 2, 3 and 3b (extra alerts) are done; deployment (Phase 4) is next.
+Phases 1, 2, 3 and 3b (extra alerts) are done and released as **v0.1.0**
+(tagged 2026-11-17; the workflow published the ghcr.io image). Deployment
+(Phase 4) is next.
 **Mainland Portugal only**: Madeira and the Azores were removed on
 2026-11-06 (see Decisions log). The server polls the IPMA warnings feed every 5 minutes, drops warnings
 for areas outside the 18 districts, keeps
@@ -14,7 +16,7 @@ Amarelo), with an area filter and a period selector (Agora / Próximas 24h /
 3 dias). Beside the list (above it on mobile) an SVG map colours each
 district by the highest level in the selected period; clicking
 a shape filters the list. With `TELEGRAM_BOT_TOKEN` set, a Telegram bot takes subscriptions per
-concelho (deep link from the site, name search, or menus), and the notifier
+concelho (the site's "Subscrever (Telegram)" button opens the bot; name search, menus or a `?start=<concelho>` deep link), and the notifier
 messages subscribers about new/escalated warnings after each poll.
 **Extra alerts** (the owner's own thresholds on IPMA's forecast):
 every 3h the forecast poller sweeps IPMA's hourly forecast for the 278
@@ -25,8 +27,8 @@ IPMA's warnings, one card per district and day (`/api/alerts`), and sent to
 every Telegram subscriber in the same format as IPMA's warnings (no opt-in
 since 2026-11-12).
 Mock mode reads `testdata/mock.json` on every poll. The Docker image
-builds and runs. The code is on GitHub (private repo
-`rodolfonuneslopes/alertas`, initial commit 8f8894d).
+builds and runs. The code is on GitHub (`rodolfonuneslopes/alertas`,
+initial commit 8f8894d), made public in December 2026.
 
 ## Plan
 
@@ -44,13 +46,16 @@ builds and runs. The code is on GitHub (private repo
    - a notifier (one batched message per chat per poll, 429/403 handling);
    - a bot over raw Bot API long polling (`/start <concelho>`, `/subscrever`,
      `/listar`, `/remover`, `/avisos`, `/parar`, `/ajuda`);
-   - a "Receber alertas no Telegram" deep-link button on the site.
+   - a "Receber alertas no Telegram" deep-link card on the site (since
+     2026-11-13 a "Subscrever (Telegram)" button that opens the bot).
 3b. ~~**Extra (custom) alerts**~~ ✅: the owner's own thresholds on IPMA's
-   hourly forecast, per concelho, on the site and in Telegram (`/extra`).
-   See "Extra alerts" below.
-4. **Deploy**: homelab-k3s `apps/base/alertas` + `apps/staging/alertas`
-   (cloudflared, SOPS secret for the bot token, a PVC at `/data`,
-   `replicas: 1`, `strategy: Recreate`), domain `alertas.nuneslopes.org`.
+   hourly forecast, per concelho, on the site and in Telegram (opt-in via
+   `/extra` until 2026-11-12; now sent to every subscriber). See "Extra
+   alerts" below.
+4. **Deploy** to the owner's Kubernetes cluster (manifests live in a
+   separate, private repo): `replicas: 1`, `strategy: Recreate`, a PVC at
+   `/data`, the bot token in an encrypted secret, public access through a
+   tunnel.
 
 ## Extra alerts (built 2026-11-06)
 
@@ -269,12 +274,28 @@ builds and runs. The code is on GitHub (private repo
   tracking is dropped with the chat (cascade). Assumes bots may edit their
   own messages at any age (true for private chats as far as known; to
   confirm with the real bot).
+- 2026-12-02: **repository made public** (owner's decision, to use
+  GitHub's free features). History checked first: no tokens, `.env`, DBs
+  or private IPs in any commit, branch or PR ref. Kept as they are: the
+  author email in early commits (rewriting merged history isn't worth it),
+  PROGRESS.md and CLAUDE.md (the session protocol needs them; deploy
+  details made generic). Reports go through GitHub's private
+  vulnerability reporting (SECURITY.md), so no email is published.
+- 2026-12-02: CI (`ci.yml`) on pushes to main and PRs: gofmt check,
+  `go vet`, `go test -race`, JS tests. Dependabot monthly for gomod and
+  GitHub Actions only: no docker ecosystem, because it would propose new
+  `golang:1.x` build images, i.e. Go bumps, which need the owner's OK.
+- 2026-12-02: IPMA responses are capped at 4 MB (`ipma.MaxResponseBytes`;
+  the feeds are ~40 KB), like the Telegram client. A bigger body is cut
+  and fails to decode. User-Agent now says `alertas/0.1` (was `1.0`).
 
 ## Done
 
+- [x] Public-release prep: README (status, map wording, known limitations, contributing, credits incl. DGT/INE/GeoAPI.pt, copyright), SECURITY.md, CI workflow, Dependabot, IPMA body cap + test, PROGRESS.md cleanup
+
 - [x] Light/dark: follows the device, ☀️/🌙 toggle top right remembered per browser (`theme.js`); fixes the dark-map-on-white-page bug
 - [x] District menu below the map (was in the header); first option reads "Escolha o distrito" (shows all districts)
-- [x] In force now only: period buttons removed, `activeAt` on the site, `notify.Current(…, now)` for /avisos and after subscribing ("Avisos em vigor"), tests (21 JS)
+- [x] ~~In force now only: period buttons removed~~ (reverted 2026-11-16: period buttons back, `/avisos` shows in force + upcoming)
 - [x] Site: Telegram card replaced by a "Subscrever (Telegram)" button under the title (hidden without a bot); `concelhoKey` and the concelho datalist removed
 - [x] `/extra` removed: low-humidity alerts go to every subscriber in the warning format (`MatchAlerts` → `Matched`, `notify.Current` for /avisos), store opt-in functions and disclaimer removed, docs + CLAUDE.md, E2E against a fake Bot API
 - [x] Extra alerts: low humidity only (heat/cold removed), mixed into the site's warning list and map per district and day (`alertsAsWarnings`), separate section and picker removed, forecast mock dries Beja/Évora/Faro/Setúbal/Santarém, docs + CLAUDE.md rule updated, 24 JS tests
@@ -308,16 +329,20 @@ builds and runs. The code is on GitHub (private repo
 
 1. Production bot: @BotFather `/newbot` ("Alertas Meteorológicos"),
    description, about text, picture. The token goes only into the
-   cluster's SOPS secret; the laptop keeps the test bot (one instance per
-   bot). The command menu is set by the app on startup.
-2. Release: merge to main, tag `v0.1.0` (docker-publish.yml tests and
-   pushes ghcr.io image). Then Phase 4: homelab-k3s manifests (`apps/base/alertas`, `apps/staging/alertas`):
-   1 replica, `strategy: Recreate`, PVC at /data, SOPS secret with the token,
-   cloudflared tunnel for alertas.nuneslopes.org.
+   cluster's encrypted secret; the laptop keeps the test bot (one instance
+   per bot). The command menu is set by the app on startup.
+2. Phase 4 (deploy; v0.1.0 is already tagged and its image published):
+   1 replica, `strategy: Recreate`, PVC at /data, token in an encrypted
+   secret, tunnel for public access. Make the ghcr.io package public if the
+   cluster pulls without credentials. Then add the site's URL and the bot's
+   @username to the README's status line and the repo's homepage field.
 3. Optional: nightly SQLite backup; quiet hours. ("Aviso terminou": done
    as the message clean-up, silently.)
 
 ## Session log
+
+Paths under "scratchpad" and `implementation-docs/` below were local
+working files and are not in the repository.
 
 ### 2026-11-06
 - Did: analysed fogos and wrote the plan; built Phase 1 end to end; verified
@@ -504,3 +529,21 @@ builds and runs. The code is on GitHub (private repo
   first, or merge this one, which includes #4's commit.
 - STOP POINT: next phase. Merge the PRs, then the production bot
   (@BotFather; token only in the cluster's SOPS secret) and Phase 4.
+
+### 2026-12-02
+
+- Reviewed the repo for going public (code, docs, full git history incl.
+  PR refs): nothing secret; list of polish items agreed with the owner and
+  done on branch `public-release-prep` (see the Done list and the
+  decisions log). Found PROGRESS.md behind: v0.1.0 had already been tagged
+  and published on 2026-11-17; reconciled.
+- GitHub side done: topics added, "delete head branches on merge" on.
+  PR #6 opened; its CI run passed.
+- STOP POINT (left to the owner): merge PR #6; delete the 5 merged
+  branches (alerts-like-warnings, humidity-alerts-in-list, mainland-only,
+  site-and-telegram-polish, subscribe-button); make the repo public; then
+  turn on secret scanning + push protection, Dependabot alerts + security
+  updates, private vulnerability reporting, and a ruleset on main
+  (require a PR and the CI `test` check, block force pushes/deletion).
+  The ghcr.io package's visibility is set separately, in the package's
+  settings page.

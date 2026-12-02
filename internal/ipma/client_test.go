@@ -129,6 +129,15 @@ func TestWarnings_Malformed(t *testing.T) {
 	}
 }
 
+func TestWarnings_OversizedBodyFails(t *testing.T) {
+	// A valid feed padded past the cap: it must be cut off and rejected,
+	// not read whole.
+	ts := serve(t, 200, "["+strings.Repeat(" ", ipma.MaxResponseBytes)+"]")
+	if _, err := ipma.New(ts.URL).Warnings(context.Background()); err == nil {
+		t.Fatal("expected error for a body over MaxResponseBytes")
+	}
+}
+
 func TestWarnings_Non200IncludesBody(t *testing.T) {
 	ts := serve(t, 503, "maintenance")
 	_, err := ipma.New(ts.URL).Warnings(context.Background())

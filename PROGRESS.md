@@ -537,5 +537,13 @@ working files and are not in the repository.
   done on branch `public-release-prep` (see the Done list and the
   decisions log). Found PROGRESS.md behind: v0.1.0 had already been tagged
   and published on 2026-11-17; reconciled.
-- GitHub side (visibility, security settings, branch clean-up, ruleset on
-  main): see the end-of-session note below.
+- GitHub side done: topics added, "delete head branches on merge" on.
+  PR #6 opened; its CI run passed.
+- STOP POINT (left to the owner): merge PR #6; delete the 5 merged
+  branches (alerts-like-warnings, humidity-alerts-in-list, mainland-only,
+  site-and-telegram-polish, subscribe-button); make the repo public; then
+  turn on secret scanning + push protection, Dependabot alerts + security
+  updates, private vulnerability reporting, and a ruleset on main
+  (require a PR and the CI `test` check, block force pushes/deletion).
+  The ghcr.io package's visibility is set separately, in the package's
+  settings page.

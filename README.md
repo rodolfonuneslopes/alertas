@@ -6,14 +6,22 @@
 A lightweight single-page app that shows the **IPMA weather warnings currently
 issued for mainland Portugal** (Madeira and the Azores are not covered),
 backed by the public
-[IPMA open-data API](https://api.ipma.pt).
+[IPMA open-data API](https://api.ipma.pt), and sends new warnings to
+Telegram subscribers for the concelhos they choose. The site and the bot are
+in Portuguese.
+
+**Live:** <https://alertas.nuneslopes.org> · Telegram bot:
+[@alertas_nuneslopes_bot](https://t.me/alertas_nuneslopes_bot)
+
+![The site: warning levels per district on the map, and the list of warnings](docs/screenshot.png)
 
 Sibling of [fogos](https://github.com/rodolfonuneslopes/fogos), built the same
-way: one Go binary that serves an embedded vanilla-JS SPA and talks to the
-upstream API on the browser's behalf.
+way: one Go binary that serves an embedded vanilla-JS SPA. A background poller
+fetches IPMA's data on a timer and the browser only talks to this server, so
+the load on IPMA doesn't grow with the number of visitors.
 
-> **Status:** v0.1.0. The list, map, Telegram subscriptions and low-humidity
-> alerts work. See [PROGRESS.md](PROGRESS.md) for what's next.
+> **Status:** v0.1.1, in production since December 2026. See
+> [PROGRESS.md](PROGRESS.md) for what's next.
 
 ## Features
 
@@ -27,7 +35,7 @@ upstream API on the browser's behalf.
 - **Good API citizenship**: a background poller fetches the feed every 5 minutes, whatever the traffic. Page views never reach IPMA.
 - **Mock mode**: `IPMA_MOCK=true` serves `testdata/mock.json`, re-read on every poll and with relative times (`"now+3h"`).
 - **Hardened by default**: CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS, and server timeouts.
-- **Minimal footprint**: a static binary in a distroless, non-root image (about 16 MB).
+- **Minimal footprint**: a static binary in a distroless, non-root image (about 23 MB).
 
 ## The map
 
@@ -67,6 +75,9 @@ Besides IPMA's warnings, the site computes its **own alerts** for low relative h
 
 ## Getting started
 
+You need Go (the version in [go.mod](go.mod)) and, for the frontend tests,
+Node.js 22 or newer. There are no npm dependencies.
+
 ```bash
 make run        # real IPMA API on :8888
 make run-mock   # testdata/mock.json instead of IPMA
@@ -79,6 +90,28 @@ Or with Docker:
 docker build -t alertas:local .
 docker run --rm -p 8888:8888 -v alertas-data:/data alertas:local
 ```
+
+Or use the published image, `ghcr.io/rodolfonuneslopes/alertas:<version>`
+(see [docker-compose.yml](docker-compose.yml)).
+
+## Deployment
+
+- Run **exactly one instance**: Telegram allows a single `getUpdates`
+  consumer per bot, and SQLite wants a single writer. On Kubernetes that
+  means `replicas: 1` and the `Recreate` strategy, so a rollout never runs
+  two pods at once.
+- Mount a persistent volume at `/data` (the subscribers' database). The
+  rest of the filesystem can be read-only if `/tmp` stays writable.
+- Set `TELEGRAM_BOT_TOKEN` from a secret. Nothing else needs changing.
+- `GET /healthz` suits liveness and readiness probes: it stays `200` when
+  IPMA or Telegram is down, so an upstream outage doesn't restart the pod.
+
+The production setup (k3s + Flux, Cloudflare Tunnel, SOPS-encrypted
+secrets) is public: see `apps/base/alertas` and `apps/staging/alertas` in
+[homelab-k3s](https://github.com/rodolfonuneslopes/homelab-k3s).
+
+Releases: pushing a `vX.Y.Z` tag runs the tests and publishes the image as
+`X.Y.Z` and `latest` ([docker-publish.yml](.github/workflows/docker-publish.yml)).
 
 ## Configuration
 

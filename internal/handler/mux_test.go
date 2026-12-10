@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -94,6 +95,27 @@ func TestStatic_IndexRevalidatesAssetsImmutable(t *testing.T) {
 	js := get(t, mux, "/app.js")
 	if cc := js.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
 		t.Errorf("asset Cache-Control = %q, want immutable", cc)
+	}
+}
+
+// Every local file index.html links to (scripts, styles, the icon) must be
+// served: a missing one fails silently in the browser, as a 404.
+func TestStatic_IndexReferencesExist(t *testing.T) {
+	mux := handler.NewMux(fakeSource{}, handler.Config{})
+	body := get(t, mux, "/").Body.String()
+
+	refs := regexp.MustCompile(`(?:src|href)="([^"#:]+)"`).FindAllStringSubmatch(body, -1)
+	if len(refs) < 4 {
+		t.Fatalf("found only %d local references in index.html", len(refs))
+	}
+	for _, m := range refs {
+		path := "/" + strings.SplitN(m[1], "?", 2)[0]
+		if rec := get(t, mux, path); rec.Code != http.StatusOK {
+			t.Errorf("index.html references %s, served %d", path, rec.Code)
+		}
+	}
+	if !strings.Contains(body, `rel="icon"`) {
+		t.Error(`index.html has no rel="icon": browsers then request /favicon.ico and get a 404`)
 	}
 }
 

@@ -1,12 +1,13 @@
 # PROGRESS.md — alertas
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-10_
 
 ## Current state
 
-Phases 1, 2, 3 and 3b (extra alerts) are done and released as **v0.1.0**
-(tagged 2026-11-17; the workflow published the ghcr.io image). Deployment
-(Phase 4) is next.
+**Live** at <https://alertas.nuneslopes.org> with the production bot
+@alertas_nuneslopes_bot, running **v0.1.1** (tagged 2026-12-03) since
+2026-12-03 (homelab-k3s PR #99: `apps/base/alertas`,
+`apps/staging/alertas`). Phases 1–4 are done.
 **Mainland Portugal only**: Madeira and the Azores were removed on
 2026-11-06 (see Decisions log). The server polls the IPMA warnings feed every 5 minutes, drops warnings
 for areas outside the 18 districts, keeps
@@ -52,7 +53,7 @@ initial commit 8f8894d), made public in December 2026.
    hourly forecast, per concelho, on the site and in Telegram (opt-in via
    `/extra` until 2026-11-12; now sent to every subscriber). See "Extra
    alerts" below.
-4. **Deploy** to the owner's Kubernetes cluster (manifests live in a
+4. ~~**Deploy**~~ ✅ (2026-12-03) to the owner's Kubernetes cluster (manifests live in a
    separate, private repo): `replicas: 1`, `strategy: Recreate`, a PVC at
    `/data`, the bot token in an encrypted secret, public access through a
    tunnel.
@@ -291,6 +292,9 @@ initial commit 8f8894d), made public in December 2026.
 
 ## Done
 
+- [x] Live check 2026-12-10 + fixes: site icon (`icon.svg`, no more /favicon.ico 404s), test that every file index.html links to is served, README (live URL and bot, screenshot, how it works, prerequisites, Deployment section, image size)
+- [x] Phase 4: deployed 2026-12-03 (v0.1.1, homelab-k3s PR #99), ghcr.io package public
+
 - [x] Public-release prep: README (status, map wording, known limitations, contributing, credits incl. DGT/INE/GeoAPI.pt, copyright), SECURITY.md, CI workflow, Dependabot, IPMA body cap + test, PROGRESS.md cleanup
 
 - [x] Light/dark: follows the device, ☀️/🌙 toggle top right remembered per browser (`theme.js`); fixes the dark-map-on-white-page bug
@@ -327,16 +331,15 @@ initial commit 8f8894d), made public in December 2026.
    locations", and how many 304s IPMA gives (ETag behaviour unverified: the
    file's Last-Modified changed between two fetches with identical content).
 
-1. Production bot: @BotFather `/newbot` ("Alertas Meteorológicos"),
-   description, about text, picture. The token goes only into the
-   cluster's encrypted secret; the laptop keeps the test bot (one instance
-   per bot). The command menu is set by the app on startup.
-2. Phase 4 (deploy; v0.1.0 is already tagged and its image published):
-   1 replica, `strategy: Recreate`, PVC at /data, token in an encrypted
-   secret, tunnel for public access. Make the ghcr.io package public if the
-   cluster pulls without credentials. Then add the site's URL and the bot's
-   @username to the README's status line and the repo's homepage field.
-3. Optional: nightly SQLite backup; quiet hours. ("Aviso terminou": done
+1. Bot profile (owner, in @BotFather): the bot exists but its public
+   page (t.me/alertas_nuneslopes_bot) shows the display name "Alertas"
+   and Telegram's default "You can contact…" text. Set the name
+   ("Alertas Meteorológicos"), description, about text and picture.
+2. Repo homepage field: `gh repo edit --homepage https://alertas.nuneslopes.org`.
+3. Optional: nightly SQLite backup (the PVC is local-path on one node);
+   quiet hours.
+4. April–October: check one warning's times against ipma.pt to settle
+   the feed's time zone (`ipma.FeedLocation`, see the API contract). ("Aviso terminou": done
    as the message clean-up, silently.)
 
 ## Session log
@@ -549,3 +552,22 @@ working files and are not in the repository.
   checked, it leaves the `go` line at 1.26.0.
 - Still the owner's: make the ghcr.io package public (package settings
   page only; no `gh` command for it), if the cluster pulls anonymously.
+
+### 2026-12-10
+
+- Reconciled: PROGRESS.md said deployment was next; the site has been
+  live since 2026-12-03 (v0.1.1, homelab-k3s PR #99, deployed by another
+  agent from a brief in the owner's sandbox).
+- Checked the live site from outside: every route answers; security
+  headers, HTTP→HTTPS redirect, brotli, immutable assets all in place;
+  `/api/config` names the bot. IPMA's feed had only Azores warnings, so
+  the empty mainland list was right. The one humidity alert (Pampilhosa
+  da Serra, 39.7 % on the 10th, 35.6 % on the 11th, hours 11–13 and
+  11–14) matched IPMA's aggregate file for 1061200 exactly. Warnings 4
+  min old, forecast sweep under 2 h old: both pollers running.
+- Headless Chrome over CDP (the Chrome extension wasn't connected):
+  desktop 1366×900 and phone 390×844, light and dark, no horizontal
+  overflow, period buttons, map click → "Coimbra". Only problem:
+  /favicon.ico 404 on every visit. Fixed with `icon.svg` + a test.
+- Not checked: the Telegram side end to end (needs the token or a phone).
+- Changes on branch `site-live-docs`, uncommitted, for the owner to review.
